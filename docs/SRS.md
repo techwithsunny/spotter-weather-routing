@@ -54,8 +54,8 @@ means it was clicked through in Chromium and no automated test covers it. "Not v
 | NFR-9 | refuse weather in units it didn't ask for | `test_refuses_metric_units` |
 | NFR-10 | recover without a reload after the server comes back | Manual browser check |
 | NFR-11 | fit a 390 pixel wide phone with no sideways scrolling | Manual browser check |
-| NFR-12 | meet WCAG AA text contrast | Lighthouse found one failure, on the "Low" badge. Its color was changed, and the audit has not been rerun |
-| NFR-13 | work by keyboard, and respect reduced motion | Built in, not verified end to end |
+| NFR-12 | meet WCAG AA text contrast | Lighthouse accessibility score of 100 on the live results page, desktop |
+| NFR-13 | work by keyboard, and respect reduced motion | Checked by script in Chrome: checkpoint popups open, close and return focus by keyboard, arrow keys move the slider, and nothing animates under reduced motion until Play is pressed |
 | NFR-14 | never touch the network in tests | A guard in `backend/tests/conftest.py` |
 | NFR-15 | work in Safari and Firefox | Not verified |
 | NFR-16 | keep answering health checks and place search when every trip slot is taken | `test_a_busy_server_refuses_trips_but_still_answers_the_rest`, `test_one_visitor_cannot_take_every_slot` |
