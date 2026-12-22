@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography'
 import { type FormEvent, useState } from 'react'
 import type { Place, Trip } from '../api'
 import { fromLocalInput, localInput, nextQuarterHour, zoneName } from '../format'
+import { isTime } from '../tripUrl'
 import { PlaceField } from './PlaceField'
 
 const MAX_LOAD = 60_000
@@ -75,7 +76,7 @@ export function TripForm({ initial, busy, errors, onSubmit }: Props) {
     const found: Record<string, string> = {}
     if (!origin) found.origin = 'Pick a place from the list.'
     if (!destination) found.destination = 'Pick a place from the list.'
-    if (!draft.depart) found.depart = 'Enter a departure date and time.'
+    if (!isTime(draft.depart)) found.depart = 'Enter a departure date and time.'
     if (!draft.loadLb.trim() || !(loadLb >= 0 && loadLb <= MAX_LOAD)) {
       found.load_lb = 'Enter a weight from 0 to 60,000 lb.'
     }

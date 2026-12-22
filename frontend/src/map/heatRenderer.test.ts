@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import type { Heatmap } from '../api'
+import type { Heatmap, LayerName } from '../api'
 import { buildRamp, HeatRenderer, pastTop, toTierScale } from './heatRenderer'
 
 const WIND = [25, 35, 45, 55]
@@ -56,16 +56,22 @@ describe('drawing', () => {
   const middleCell = (SIDE * SIDE - 1) / 2
   const fill = (value: number | null) => cells.map(() => value)
 
-  /** The color in the middle of the map, for hourly frames of wind. */
-  const middle = (frames: (number | null)[][], hour: number) => {
+  /** The color some cells east of the middle, for hourly frames of one layer. */
+  const middle = (
+    frames: (number | null)[][],
+    hour: number,
+    layer: LayerName = 'wind',
+    east = 0,
+    inside = cells,
+  ) => {
     const renderer = new HeatRenderer({
-      grid: { south: 40, west: -100, step_lat: 0.1, step_lon: 0.1, rows: SIDE, columns: SIDE, cells },
+      grid: { south: 40, west: -100, step_lat: 0.1, step_lon: 0.1, rows: SIDE, columns: SIDE, cells: inside },
       layers: { risk: frames, wind: frames, rain: frames, snow: frames },
       scales: { wind: WIND, rain: WIND, snow: WIND },
     } as unknown as Heatmap)
-    renderer.draw('wind', hour)
+    renderer.draw(layer, hour)
     const { width, height } = renderer.canvas
-    const at = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4
+    const at = (Math.floor(height / 2) * width + Math.floor(width / 2 + (east * width) / (SIDE - 1))) * 4
     return [...image.data.slice(at, at + 4)]
   }
 
@@ -81,5 +87,46 @@ describe('drawing', () => {
   test('a place with no forecast stays clear instead of taking its neighbours color', () => {
     const gap = fill(5).map((value, i) => (i === middleCell ? null : value))
     expect(middle([gap], 0)[3]).toBe(0)
+  })
+
+  // Low, severe and no travel on each layer's own scale. Rain and snow share the wind edges here.
+  const LEVELS = [
+    ['risk', 0.4, 3.99, 4],
+    ['wind', 10, 54, 55],
+    ['rain', 10, 55, 56],
+    ['snow', 10, 55, 56],
+  ] as const
+  const GREEN = [0x3a, 0x9d, 0x6b]
+  const PURPLE = [0x4a, 0x14, 0x50]
+  /** One value in the middle cell and another everywhere else. */
+  const around = (middleValue: number | null, others: number | null) =>
+    cells.map((_, i) => (i === middleCell ? middleValue : others))
+
+  describe.each(LEVELS)('%s', (layer, low, severe, noTravel) => {
+    test('nothing below no travel is claimed where one of the readings is missing', () => {
+      // 0.7 cells from the gap, so the known readings outweigh it.
+      expect(middle([around(null, low)], 0, layer, 0.7)[3]).toBe(0)
+      expect(middle([around(null, severe)], 0, layer, 0.7)[3]).toBe(0)
+      expect(middle([around(null, low)], 0, layer, 1.5).slice(0, 3)).toEqual(GREEN)
+    })
+
+    test('no travel stands beside a missing reading, up to half way', () => {
+      expect(middle([around(noTravel, null)], 0, layer, 0.3).slice(0, 3)).toEqual(PURPLE)
+      expect(middle([around(noTravel, null)], 0, layer, 0.7)[3]).toBe(0)
+    })
+
+    test('a danger whose next hour is missing never turns into its low neighbours', () => {
+      const frames = [around(noTravel, low), around(null, low)]
+      expect(middle(frames, 0, layer, 0.6).slice(0, 3)).not.toEqual(GREEN)
+      expect(middle(frames, 0.01, layer, 0.6)[3]).toBe(0)
+    })
+  })
+
+  test('places outside the corridor are not missing readings', () => {
+    const inside = cells.filter(([, column]) => column <= 3)
+    const edge = middle([inside.map(() => 30)], 0, 'wind', 0.5, inside)
+    expect(edge.slice(0, 3)).toEqual([0xe8, 0xb9, 0x1c])
+    expect(edge[3]).toBeGreaterThan(0)
+    expect(edge[3]).toBeLessThan(middle([fill(30)], 0)[3])
   })
 })

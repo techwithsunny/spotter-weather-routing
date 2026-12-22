@@ -73,7 +73,8 @@ export function localInput(when: number, timeZone: string) {
       .formatToParts(new Date(when))
       .map((part) => [part.type, part.value]),
   )
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
+  // Typing 2026 passes through the year 2, which has to stay readable as a date.
+  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
 }
 
 /** The moment a datetime-local value names in a zone. NaN when the field is empty. */

@@ -18,6 +18,12 @@ test('a typed departure is read in its own zone, on both sides of a clock change
   expect(fromLocalInput('', zone)).toBeNaN()
 })
 
+test('a year that is still being typed is read without an error', () => {
+  for (const year of ['0002', '0020', '0202']) {
+    expect(fromLocalInput(`${year}-12-23T08:00`, 'America/Denver')).toBeLessThan(0)
+  }
+})
+
 test('durations', () => {
   expect(duration(59 * 60)).toBe('59 min')
   expect(duration(3 * 3600 + 5 * 60)).toBe('3 h 05 min')

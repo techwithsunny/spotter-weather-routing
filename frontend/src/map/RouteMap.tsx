@@ -273,7 +273,7 @@ export function RouteMap(props: Props) {
         ref={container}
         role="region"
         aria-label="Map of the routes, checkpoints and weather. The checkpoint table has the same data."
-        sx={{ position: 'absolute', inset: 0, bgcolor: '#e8eced' }}
+        sx={{ height: '100%', bgcolor: '#e8eced' }}
       />
       {!canDraw && (
         <Typography sx={{ position: 'absolute', inset: 0, p: 4, m: 'auto', height: 80 }}>
