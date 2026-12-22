@@ -33,7 +33,7 @@ saved state, so any request can be answered by any server.
 | `http.py` | The one function that calls other services: timeout, retry, error mapping | yes |
 | `simulation.py` | The labelled demo storm | no |
 | `service.py` | Joins the steps above | |
-| `limits.py` | Slots, time limits, the weather and TomTom budgets, one lookup for identical requests | no |
+| `limits.py` | Slots, time limits, the weather, TomTom and place search budgets, one lookup for identical requests | no |
 | `throttles.py`, `permissions.py` | Requests per visitor, and refusing other websites | no |
 | `serializers.py`, `views.py` | Input checks and error format | |
 
@@ -47,7 +47,7 @@ saved state, so any request can be answered by any server.
 | `hourStore.ts` | The slider's hour, outside React state |
 | `map/heatRenderer.ts` | Draws one moment of the heatmap on a canvas |
 | `map/RouteMap.tsx`, `map/layers.ts` | MapLibre setup, lines, checkpoints, truck |
-| `components/` | The form, route cards, table and timeline |
+| `components/` | The form, examples, results panel, route cards, table and timeline |
 
 ## Rules that hold
 

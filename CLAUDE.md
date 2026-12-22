@@ -32,6 +32,6 @@ Ask before adding any other dependency.
 ## Rules for this project
 
 - The risk rules live only in `backend/planner/risk.py`. The frontend never re-derives a tier.
-- Tests never touch the network.
+- Tests never touch the internet. One talks to a socket on this computer.
 - Missing weather is "unknown", never "low". A route is never invented.
 - Free upstream APIs are shared: keep requests batched, cached and capped.

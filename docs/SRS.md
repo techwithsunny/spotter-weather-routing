@@ -62,7 +62,7 @@ means it was clicked through in Chromium and no automated test covers it. "Not v
 | NFR-14 | never touch the network in tests | A guard in `backend/tests/conftest.py` |
 | NFR-15 | work in Safari and Firefox | Not verified |
 | NFR-16 | keep answering health checks and place search when every trip slot is taken | `test_a_busy_server_refuses_trips_but_still_answers_the_rest`, `test_one_visitor_cannot_take_every_slot` |
-| NFR-17 | give up on a trip's outside calls after 40 seconds | `test_a_trip_stops_calling_out_when_its_time_is_up`, `test_a_slow_trickle_is_given_up_on` |
+| NFR-17 | give up on a trip's outside calls after 40 seconds | `test_a_trip_stops_calling_out_when_its_time_is_up`, `test_a_slow_trickle_is_given_up_on`, `test_no_part_of_an_answer_can_trickle_past_the_deadline` |
 | NFR-18 | stop before the free weather limits, and keep a share for other visitors | `test_the_shared_weather_limit_frees_up_after_a_minute`, `test_one_visitor_gets_a_share_of_the_weather_limit` |
 | NFR-19 | refuse calls that another website makes through a visitor's browser | `test_another_website_cannot_spend_the_limits_through_a_browser` |
 | NFR-20 | run only its own scripts, and refuse to be framed | Headers checked on the Docker build and on Vercel, `test_answers_carry_security_headers` for the API |

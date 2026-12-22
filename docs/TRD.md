@@ -40,7 +40,7 @@ Read-only, `GET`, JSON, under `/api`.
 `simulated`, `routing_provider` and `notices`.
 
 - A route has `id`, `rank`, `roads`, `geometry` (`[lon, lat]`), `miles` (running distance at each
-  point), `drive_s`, `track` (`[seconds, mile]`, flat during rest), `checkpoints`, and a summary:
+  point), `track` (`[seconds, mile]`, flat during rest), `checkpoints`, and a summary:
   `distance_mi`, `elapsed_s`, `average_risk`, `miles_by_risk`.
 - A checkpoint has `mile`, `from_mi`, `to_mi`, `lat`, `lon`, `eta`, `timezone`, `wind_mph`,
   `gust_mph`, `rain_in_hr`, `snow_in_hr`, `risk`, `reason`, `load_rule`.
@@ -48,8 +48,8 @@ Read-only, `GET`, JSON, under `/api`.
 - A departure has `hours_later`, `depart`, `route_id`, `depart_ok` and the same summary.
 
 **`heatmap`** returns `grid` (`south`, `west`, `step_lat`, `step_lon`, `rows`, `columns`, `cells`),
-`start`, `scales` (the tier edges for wind, rain and snow), `layers` (`risk`, `wind`, `rain`, `snow`,
-each 49 hourly lists in the order of `cells`) and `simulated`.
+`scales` (the tier edges for wind, rain and snow) and `layers` (`risk`, `wind`, `rain`, `snow`, each 49
+hourly lists in the order of `cells`).
 
 Errors share one shape. [ERROR-HANDLING.md](../ERROR-HANDLING.md) lists the codes.
 
@@ -61,10 +61,11 @@ Errors share one shape. [ERROR-HANDLING.md](../ERROR-HANDLING.md) lists the code
 | Valhalla (FOSSGIS) | Truck routes | No | 1,500 km between the ends. Calls are spaced 1 second apart | 1 hour |
 | OSRM (public demo) | Longer trips, car profile | No | Calls are spaced 1 second apart | 1 hour |
 | Open-Meteo | Forecasts | Optional | Each location counts as a call: 600 a minute, 5,000 an hour, 10,000 a day | 30 minutes |
-| Photon | Place search | No | None stated here. Results are cached to keep calls down | 1 day |
+| Photon | Place search | No | It asks for fair use. Each server process stops at 300 calls a minute | 1 day, or 10 minutes when nothing was found |
 | OpenFreeMap | Map tiles, fetched by the browser | No | None stated here | By the browser |
 
-A result with fewer than three routes is only cached for 2 minutes, in case a provider was busy.
+A result with fewer than three routes is only cached for 2 minutes, in case a provider was busy. So is
+one that stands in for a provider that failed or was cut short.
 Calls to a provider are spaced within one server process, not across several.
 
 ## Performance
@@ -78,7 +79,8 @@ Calls to a provider are spaced within one server process, not across several.
 
 Frame rates are from the production build at 1440 x 900 on an Apple M5 Pro. They were taken before the
 heatmap's color step was last changed. Plan time depends on the upstream services: local runs took 0.2
-to 6 seconds, and 10 seconds once on a cold New York to Los Angeles trip at 10 mile spacing.
+to 6 seconds, and 10 seconds once on a cold New York to Los Angeles trip at 10 mile spacing. On the live site that
+trip took 23.5 seconds cold, and 13.4 seconds for another departure.
 
 The JavaScript is about 1.6 MB, or 465 KB gzipped. The map is a separate file of 273 KB gzipped, so
 the form shows without waiting for it.
@@ -113,7 +115,7 @@ tracing or alerts.
 ## Failure behaviour and security
 
 - Each outside call has a 15 second timeout (5 to connect) and one retry for a network or 5xx error.
-  A whole trip gets 40 seconds.
+  A whole trip gets 40 seconds, and a place search 8.
 - Routing falls through to the next provider. Weather has no second source, so its failure is shown.
 - If the heatmap fails, the routes and the recommendation still work.
 - Rate limits, headers and input checks are in [SECURITY.md](../SECURITY.md).
