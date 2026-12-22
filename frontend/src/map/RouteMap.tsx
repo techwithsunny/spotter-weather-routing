@@ -204,16 +204,36 @@ export function RouteMap(props: Props) {
   const point = checkpoint === null ? undefined : selected?.checkpoints[checkpoint]
   useEffect(() => {
     if (!map || !point) return
-    const popup = new Popup({ offset: 14, maxWidth: '300px', closeOnClick: false })
+    const opener = document.activeElement as HTMLElement | null
+    const popup = new Popup({
+      offset: 14,
+      maxWidth: '300px',
+      closeOnClick: false,
+      focusAfterOpen: false, // moving the focus would make a phone's page jump
+    })
       .setLngLat([point.lon, point.lat])
       .setDOMContent(popupBody)
       .addTo(map)
-    const close = () => handlers.current.onSelectCheckpoint(null)
+    const close = () => {
+      handlers.current.onSelectCheckpoint(null)
+      opener?.focus({ preventScroll: true })
+    }
     popup.on('close', close)
-    if (!map.getBounds().contains([point.lon, point.lat])) {
-      map.easeTo({ center: [point.lon, point.lat] })
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && close()
+    document.addEventListener('keydown', onKey)
+
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const center: [number, number] = [point.lon, point.lat]
+    if (map.getContainer().clientWidth < 600) {
+      // On a phone the table is a long way below the map, and the popup needs the space under the
+      // controls to itself.
+      map.getContainer().scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' })
+      map.easeTo({ center, offset: [0, 110], animate: !still })
+    } else if (!map.getBounds().contains(center)) {
+      map.easeTo({ center, animate: !still })
     }
     return () => {
+      document.removeEventListener('keydown', onKey)
       popup.off('close', close) // removing it here isn't the user closing it
       popup.remove()
     }

@@ -109,7 +109,9 @@ export class HeatRenderer {
     const ramp = (edges: readonly number[]) => ({ colors: buildRamp(edges), top: edges[3] })
     const { layers, scales } = heatmap
     this.frames = {
-      risk: packed(layers.risk),
+      // No travel counts as 5 here. At 4, only the middle of such an area would reach the purple,
+      // and its outline would show the grid instead of a curve.
+      risk: packed(layers.risk.map((frame) => frame.map((value) => (value === 4 ? 5 : value)))),
       wind: packed(layers.wind),
       rain: packed(layers.rain),
       snow: packed(layers.snow),

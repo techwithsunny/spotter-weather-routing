@@ -1,4 +1,5 @@
 import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
@@ -24,10 +25,11 @@ interface Props {
   scales?: Heatmap['scales']
   status: string | null
   loading: boolean
+  onRetry?: () => void
   onChange: (layer: LayerName | null) => void
 }
 
-export function HeatControls({ layer, scales, status, loading, onChange }: Props) {
+export function HeatControls({ layer, scales, status, loading, onRetry, onChange }: Props) {
   const unit = LAYERS.find((item) => item.value === layer)?.unit
   const edges = layer && layer !== 'risk' ? scales?.[layer] : undefined
   return (
@@ -65,6 +67,11 @@ export function HeatControls({ layer, scales, status, loading, onChange }: Props
         <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1, px: 0.5 }}>
           {loading && <CircularProgress size={14} aria-hidden="true" />}
           <Typography variant="caption">{status}</Typography>
+          {onRetry && (
+            <Button size="small" onClick={onRetry}>
+              Try again
+            </Button>
+          )}
         </Box>
       ) : (
         layer && (

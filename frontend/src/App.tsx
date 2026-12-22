@@ -6,7 +6,7 @@ import ButtonBase from '@mui/material/ButtonBase'
 import Skeleton from '@mui/material/Skeleton'
 import Typography from '@mui/material/Typography'
 import { useQuery } from '@tanstack/react-query'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ApiError, fetchHeatmap, fetchPlan, type LayerName, type Trip } from './api'
 import { CheckpointTable } from './components/CheckpointTable'
 import { Departures } from './components/Departures'
@@ -14,7 +14,7 @@ import { HeatControls } from './components/HeatControls'
 import { RouteCard } from './components/RouteCard'
 import { Timeline } from './components/Timeline'
 import { type Draft, TripForm } from './components/TripForm'
-import { dateTime, localInput, wholeNumber } from './format'
+import { dateTime, fromLocalInput, localInput, wholeNumber } from './format'
 import { HourStore } from './hourStore'
 import { DEFAULT_TRIP, makeDraft, PRESETS } from './presets'
 
@@ -23,6 +23,7 @@ const RouteMap = lazy(() => import('./map/RouteMap').then((m) => ({ default: m.R
 
 const FRESH = 10 * 60_000
 const NO_ERRORS = {}
+const BUSY = 'Busy right now. Trying again in a moment.'
 /** Only a rate limit that ends within a minute or so is worth waiting for. */
 const canWait = (count: number, error: Error) =>
   count < 2 && error instanceof ApiError && (error.retryAfter ?? Infinity) <= 65
@@ -64,6 +65,16 @@ export default function App() {
   const fieldErrors = planQuery.error instanceof ApiError ? planQuery.error.fields : NO_ERRORS
   const showForm = editing || !trip || Object.keys(fieldErrors).length > 0
 
+  // The form is gone after a submit, so bring the answer into view and hand it the focus.
+  const panel = useRef<HTMLDivElement>(null)
+  const summary = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!asked) return
+    window.scrollTo(0, 0)
+    panel.current?.scrollTo(0, 0)
+    summary.current?.focus({ preventScroll: true })
+  }, [asked])
+
   const start = (next: Trip) => {
     hours.reset()
     setTrip(next)
@@ -101,7 +112,7 @@ export default function App() {
     : heatQuery.data
       ? null
       : heatQuery.failureCount && heatQuery.isFetching
-        ? 'The weather service is busy. Trying again shortly.'
+        ? BUSY
         : heatQuery.isFetching
           ? 'Loading 48 hours of weather'
           : (heatQuery.error?.message ?? null)
@@ -118,6 +129,7 @@ export default function App() {
     >
       <Box
         component="main"
+        ref={panel}
         sx={{
           order: { xs: plan || waiting ? 2 : 1, md: 1 },
           display: 'flex',
@@ -137,7 +149,7 @@ export default function App() {
         </Box>
 
         <Box sx={{ display: 'grid', gap: 3, p: 2.5, minWidth: 0 }}>
-          {showForm ? (
+          {showForm && (
             <TripForm
               key={JSON.stringify(draft)}
               initial={draft}
@@ -145,22 +157,37 @@ export default function App() {
               errors={fieldErrors}
               onSubmit={submit}
             />
-          ) : (
-            <Box sx={{ display: 'flex', alignItems: 'start', gap: 2 }}>
+          )}
+          {trip && (plan || !showForm) && (
+            <Box
+              ref={summary}
+              tabIndex={-1}
+              sx={{ display: 'flex', alignItems: 'start', gap: 2, outline: 'none' }}
+            >
               <Box sx={{ flex: 1, minWidth: 0 }}>
+                {showForm && (
+                  <Typography variant="body2" color="text.secondary">
+                    The results below are for
+                  </Typography>
+                )}
                 <Typography variant="h2" component="p">
                   {trip.origin.label} to {trip.destination.label}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  {plan
-                    ? dateTime(plan.departures[0].depart, plan.origin_timezone)
-                    : trip.depart.slice(0, 16).replace('T', ' ')}
+                  {dateTime(
+                    trip.depart.length > 16
+                      ? trip.depart
+                      : fromLocalInput(trip.depart, trip.origin.timezone),
+                    trip.origin.timezone,
+                  )}
                   , {wholeNumber(trip.loadLb)} lb load, checked every {trip.intervalMi} mi
                 </Typography>
               </Box>
-              <Button variant="outlined" onClick={() => setEditing(true)}>
-                Edit
-              </Button>
+              {!showForm && (
+                <Button variant="outlined" onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+              )}
             </Box>
           )}
 
@@ -214,7 +241,7 @@ export default function App() {
             <Box sx={{ display: 'grid', gap: 1.5 }} role="status">
               <Typography variant="body2">
                 {planQuery.failureCount
-                  ? 'The weather service is busy. Trying again shortly.'
+                  ? BUSY
                   : 'Finding three routes and the weather at each checkpoint. This takes a few seconds.'}
               </Typography>
               {[0, 1, 2].map((i) => (
@@ -265,7 +292,7 @@ export default function App() {
                   ))}
                 <Typography variant="body2" color="text.secondary">
                   {trip!.rest
-                    ? 'Times include 10 hours off after 11 hours of driving.'
+                    ? 'Times include 30 minutes off after 8 hours of driving and 10 hours off after 11.'
                     : 'Times are driving time only. They leave out rest breaks.'}
                 </Typography>
                 {plan.notices.map((notice) => (
@@ -275,33 +302,35 @@ export default function App() {
                 ))}
               </Box>
 
-              <Box component="section" aria-labelledby="later">
-                <Typography id="later" variant="h2">
-                  Leave later?
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                  The best route for each departure, and the worst weather on it.
-                </Typography>
-                <Departures
-                  departures={plan.departures}
-                  timezone={plan.origin_timezone}
-                  onPick={(departure) =>
-                    run(
-                      {
-                        ...draft,
-                        depart: localInput(Date.parse(departure.depart), plan.origin_timezone),
-                      },
-                      {
-                        depart: departure.depart,
-                        // Leaving later should dodge the storm, not bring it along.
-                        stormFrom: plan.simulated
-                          ? (trip!.stormFrom ?? plan.departures[0].depart)
-                          : undefined,
-                      },
-                    )
-                  }
-                />
-              </Box>
+              {plan.departures.length > 1 && (
+                <Box component="section" aria-labelledby="later">
+                  <Typography id="later" variant="h2">
+                    Leave later?
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                    The best route for each departure, and the worst weather on it.
+                  </Typography>
+                  <Departures
+                    departures={plan.departures}
+                    timezone={plan.origin_timezone}
+                    onPick={(departure) =>
+                      run(
+                        {
+                          ...draft,
+                          depart: localInput(Date.parse(departure.depart), plan.origin_timezone),
+                        },
+                        {
+                          depart: departure.depart,
+                          // Leaving later should dodge the storm, not bring it along.
+                          stormFrom: plan.simulated
+                            ? (trip!.stormFrom ?? plan.departures[0].depart)
+                            : undefined,
+                        },
+                      )
+                    }
+                  />
+                </Box>
+              )}
 
               <Box component="section" aria-labelledby="checkpoints" sx={{ minWidth: 0 }}>
                 <Typography id="checkpoints" variant="h2" sx={{ mb: 1 }}>
@@ -352,6 +381,9 @@ export default function App() {
               scales={heatQuery.data?.scales}
               status={heatStatus}
               loading={heatQuery.isFetching}
+              onRetry={
+                heatQuery.error && !heatQuery.isFetching ? () => heatQuery.refetch() : undefined
+              }
               onChange={setLayer}
             />
           )}

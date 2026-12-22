@@ -33,6 +33,8 @@ const SETTLES: Partial<Record<keyof Draft, string[]>> = {
   loadLb: ['load_lb'],
 }
 
+const withCommas = (digits: string) => digits && Number(digits).toLocaleString('en-US')
+
 interface Props {
   initial: Draft
   busy: boolean
@@ -42,6 +44,8 @@ interface Props {
 
 export function TripForm({ initial, busy, errors, onSubmit }: Props) {
   const [draft, setDraft] = useState(initial)
+  // Kept as typed until the field loses focus. Adding commas mid-edit once turned 42,000 into 45.
+  const [weight, setWeight] = useState(withCommas(initial.loadLb))
   const [problem, setProblem] = useState(errors)
   const [answered, setAnswered] = useState(errors)
   if (errors !== answered) {
@@ -136,8 +140,13 @@ export function TripForm({ initial, busy, errors, onSubmit }: Props) {
         <TextField
           fullWidth
           label="Load weight"
-          value={draft.loadLb && Number(draft.loadLb).toLocaleString('en-US')}
-          onChange={(event) => change({ loadLb: event.target.value.replace(/[^\d]/g, '') })}
+          value={weight}
+          onChange={(event) => {
+            const typed = event.target.value.split('.')[0].replace(/[^\d,]/g, '')
+            setWeight(typed)
+            change({ loadLb: typed.replaceAll(',', '') })
+          }}
+          onBlur={() => setWeight(withCommas(draft.loadLb))}
           error={Boolean(problem.load_lb)}
           helperText={problem.load_lb}
           slotProps={{
@@ -146,13 +155,16 @@ export function TripForm({ initial, busy, errors, onSubmit }: Props) {
           }}
         />
         <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
-          {[20_000, 35_000, 45_000].map((weight) => (
+          {[20_000, 35_000, 45_000].map((pounds) => (
             <Chip
-              key={weight}
-              label={weight.toLocaleString('en-US')}
-              variant={Number(draft.loadLb) === weight ? 'filled' : 'outlined'}
-              color={Number(draft.loadLb) === weight ? 'primary' : 'default'}
-              onClick={() => change({ loadLb: String(weight) })}
+              key={pounds}
+              label={pounds.toLocaleString('en-US')}
+              variant={Number(draft.loadLb) === pounds ? 'filled' : 'outlined'}
+              color={Number(draft.loadLb) === pounds ? 'primary' : 'default'}
+              onClick={() => {
+                setWeight(withCommas(String(pounds)))
+                change({ loadLb: String(pounds) })
+              }}
             />
           ))}
         </Box>
