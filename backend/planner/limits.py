@@ -16,7 +16,7 @@ from itertools import accumulate
 from .errors import PlannerError
 
 TRIPS_AT_ONCE = 8  # half the server's threads, so health checks and place search still answer
-TRIPS_PER_VISITOR = 4  # the page asks for a plan and a heatmap together
+TRIPS_PER_VISITOR = 3  # one on screen, and a couple the visitor has already moved on from
 TRIP_SECONDS = 40.0
 
 HOUR, DAY = 3600.0, 86400.0

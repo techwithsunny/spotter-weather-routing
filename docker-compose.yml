@@ -1,0 +1,13 @@
+# docker compose up --build, then open http://localhost:8080
+services:
+  api:
+    build: backend
+    environment:
+      # Optional. Both are read from your shell or a .env file next to this one.
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+      OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
+  web:
+    build: frontend
+    ports: ["127.0.0.1:8080:80"]
+    depends_on: [api]

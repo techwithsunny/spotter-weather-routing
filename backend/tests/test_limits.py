@@ -27,7 +27,7 @@ def refused(work, *args):
 
 
 def test_one_visitor_cannot_take_every_slot():
-    with trip_slot("a"), trip_slot("a"), trip_slot("a"), trip_slot("a"):
+    with trip_slot("a"), trip_slot("a"), trip_slot("a"):
         assert refused(trip_slot("a").__enter__).code == "busy"
         with trip_slot("b"):
             pass

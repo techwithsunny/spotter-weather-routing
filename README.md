@@ -1,2 +1,138 @@
-# spotter-weather-routing
-Weather-aware truck routing: React and Django
+# Haulcast: weather-aware truck routing
+
+Enter a trip and a load. Haulcast finds three truck routes, works out when the truck reaches each
+checkpoint, reads the forecast for that place at that time, and recommends a route.
+
+**Live app: https://haulcast-six.vercel.app**
+
+To see every risk level at once, open the app and pick "Simulated storm, heavy load". That weather is
+made up and labelled as such. Everything else uses live forecasts.
+
+## What it does
+
+- Up to three routes with travel time, distance, average risk and miles at each risk level.
+- Checkpoints every 10, 25 or 50 miles, each with its ETA in local time, wind, rain, snow, risk level
+  and the reason for it.
+- A recommendation that names the rule that decided it, or "Don't depart at this time" when every
+  route has no-travel conditions.
+- A heatmap around the routes for risk, wind, rain or snow, with a 0 to 48 hour slider and a play
+  button. The truck moves along the selected route with the slider.
+- "Leave later?" scores the same routes for departures up to 24 hours later.
+
+## Run it
+
+You need [uv](https://docs.astral.sh/uv/) and Node 24. No API key is needed.
+
+```sh
+make setup
+make dev     # http://localhost:5173
+make check   # lint, types, tests and build for both halves
+```
+
+Or with Docker: `docker compose up --build`, then http://localhost:8080.
+
+Optional keys go in the environment of the API. `backend/.env.example` lists the names.
+
+| Name | What it changes |
+|---|---|
+| `TOMTOM_API_KEY` | Routes come from TomTom first (truck mode, live traffic). Tested on a sample answer in TomTom's documented format, not yet on the live service. |
+| `OPEN_METEO_API_KEY` | Uses Open-Meteo's paid host and its higher limits. |
+
+## How it works
+
+```
+Browser (React, Material UI, MapLibre)
+   |  /api/plan, then /api/heatmap
+Django REST API
+   |-- routing/        TomTom, Valhalla or OSRM -> three distinct routes
+   |-- checkpoints.py  a stop every N miles, with its ETA
+   |-- weather.py      Open-Meteo, one batched request, cached
+   |-- risk.py         the rules table and the load rules
+   |-- recommend.py    ranks the routes and says why
+   `-- heatmap.py      48 hours of values on a grid around the routes
+```
+
+`risk.py`, `checkpoints.py` and `recommend.py` are plain functions with no I/O, so the rules can be
+read and tested on their own. The frontend never works out a risk level itself.
+[ARCHITECTURE.md](ARCHITECTURE.md) has the longer version, [docs/SPEC.md](docs/SPEC.md) has every
+decision, and [docs/decisions](docs/decisions) covers the three biggest.
+
+## Risk rules
+
+| | Low | Moderate | High | Severe | No travel |
+|---|---|---|---|---|---|
+| Wind, mph | under 25 | 25 to 35 | 35 to 45 | 45 to 55 | 55 or more |
+| Rain, in/hr | under 0.10 | 0.10 to 0.25 | 0.25 to 0.50 | 0.50 to 1.00 | over 1.00 |
+| Snow, in/hr | under 0.5 | 0.5 to 1.0 | 1.0 to 2.0 | 2.0 to 3.0 | over 3.0 |
+
+A reading on a shared edge gets the worse level. Two load rules sit on top:
+
+- Severe wind (45 to 55 mph) with more than 30,000 lb is no travel.
+- High wind (35 to 45 mph) with more than 40,000 lb is severe.
+
+A checkpoint takes its worst condition. Routes are then ranked by fewest no-travel miles, fewest
+severe miles, fewest high miles, lowest average risk, and shortest time. When average risk differs
+by a quarter of a level or less, it counts as level and time decides.
+
+## The heatmap
+
+MapLibre's built-in heatmap layer shows how dense points are, not what they measure, so the values
+are drawn on a small canvas over the map. All 48 hours arrive in one response. Moving the slider
+only repaints that canvas and moves the truck, and React re-renders the timeline and nothing else.
+
+Measured on the production build, 1440 x 900, Apple M5 Pro, 5 seconds each:
+
+| | Playing | Dragging |
+|---|---|---|
+| 60 Hz screen | 60 fps, worst frame 16.8 ms | 60 fps, worst frame 16.8 ms |
+| 2x pixels, CPU slowed 6x, 120 Hz | 82 fps, worst frame 24.2 ms | 120 fps, worst frame 17.1 ms |
+
+## Assumptions
+
+- "Load weight" is the cargo. Routing uses the gross weight: load plus 35,000 lb for the tractor and
+  empty trailer. The load rules use the number you typed.
+- Sustained wind drives the rules. Gusts are shown beside it, because the brief gives them no rule.
+- No-travel miles rank above severe miles, although the brief's list starts at severe.
+- ETAs are driving time only. A switch adds a simplified version of the US rest rules: 30 minutes
+  after 8 hours of driving and 10 hours off after 11.
+- Departure is local time where the trip starts. Each checkpoint shows its own local time.
+
+## Limits
+
+- Places are limited to the lower 48 states, and departures to the next 10 days.
+- Trips over 1,500 km (930 miles) are too long for the free truck router. They use a car profile
+  with speeds capped at 65 mph, and the app says so. Bridge heights and weight limits aren't checked
+  on those.
+- Some trips don't have three sensible routes. The app shows what it found and says how many.
+- The routing and weather services are free public ones with shared limits. Long trips at 10 mile
+  spacing read weather on a coarser grid to stay inside them, and several in a row can hit the
+  per-minute limit. The app then waits and tries again.
+- The cache and the limits per visitor live in each server's memory, so they aren't shared between
+  servers. [SECURITY.md](SECURITY.md) lists what is protected and what isn't.
+- A forecast point can miss a local gust or a mountain pass. This is a planning aid, not a safety
+  system.
+
+## Tests
+
+`make check` runs 170 backend tests and 12 frontend tests, along with linting, type checks and the
+production build. Tests never use the network. Provider tests run on recorded answers from Valhalla,
+OSRM and Open-Meteo.
+
+## Credits
+
+Routes: [Valhalla](https://github.com/valhalla/valhalla) hosted by FOSSGIS, and
+[OSRM](https://project-osrm.org). Weather: [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Place
+search: [Photon](https://photon.komoot.io). Map: [OpenFreeMap](https://openfreemap.org), data from
+OpenStreetMap contributors.
+
+## Documents
+
+| | |
+|---|---|
+| [SPEC](docs/SPEC.md) | Each decision and the reason for it |
+| [PRD](docs/PRD.md), [SRS](docs/SRS.md), [TRD](docs/TRD.md) | What it's for, what it must do and which test proves it, and how it's built |
+| [ARCHITECTURE](ARCHITECTURE.md), [decision records](docs/decisions) | Where things are, and why the big choices were made |
+| [SECURITY](SECURITY.md), [ERROR-HANDLING](ERROR-HANDLING.md) | Protections with their limits, and every error |
+| [ROADMAP](docs/ROADMAP.md), [PHASES](PHASES.md), [DATABASE](DATABASE.md) | What comes next, what's done, and why there's no database |
+
+Built with Claude Code.
