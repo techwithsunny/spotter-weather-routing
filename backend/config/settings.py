@@ -63,7 +63,9 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
     "EXCEPTION_HANDLER": "planner.views.exception_handler",
     # One visitor shouldn't use up the free upstream limits everyone shares.
-    "NUM_PROXIES": 1,
+    # 0 reads the visitor from REMOTE_ADDR and ignores X-Forwarded-For. On Vercel a visitor can
+    # replace that header by sending "X_Forwarded_For". Docker sets 1, as its nginx fills it in.
+    "NUM_PROXIES": int(os.environ.get("NUM_PROXIES") or 0),
     "DEFAULT_THROTTLE_CLASSES": ["planner.throttles.VisitorThrottle"],
     "DEFAULT_THROTTLE_RATES": {"anon": "120/min", "trip": "24/min"},
 }

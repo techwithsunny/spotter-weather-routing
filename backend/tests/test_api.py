@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import runpy
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -11,6 +12,7 @@ import pytest
 from django.core.cache.backends.locmem import LocMemCache
 from django.test import Client
 
+from config import settings as settings_file
 from planner import http, limits, routing, weather
 from planner.routing import Provider
 from tests.helpers import straight_route, wait_until
@@ -389,7 +391,7 @@ def test_thousands_of_parameters_are_a_bad_request():
 def test_addresses_in_one_ipv6_network_count_as_one_visitor(monkeypatch):
     monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "2/min"})
     codes = [
-        Client().get("/api/health", headers={"X-Forwarded-For": address}).status_code
+        Client(REMOTE_ADDR=address).get("/api/health").status_code
         for address in (
             *("2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8:0:1::1"),
             *("::ffff:192.0.2.1", "::ffff:192.0.2.2", "::ffff:192.0.2.3"),  # IPv4 in disguise
@@ -398,11 +400,10 @@ def test_addresses_in_one_ipv6_network_count_as_one_visitor(monkeypatch):
     assert codes == [200, 200, 429, 200, 200, 200, 200]
 
 
-def test_a_header_that_isnt_an_address_doesnt_make_a_new_visitor(monkeypatch):
+def test_text_that_isnt_an_address_doesnt_make_a_new_visitor(monkeypatch):
     monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "2/min"})
     codes = [
-        Client().get("/api/health", headers={"X-Forwarded-For": text}).status_code
-        for text in ("one", "two", "three")
+        Client(REMOTE_ADDR=text).get("/api/health").status_code for text in ("one", "two", "three")
     ]
     assert codes == [200, 200, 429]
 
@@ -417,8 +418,7 @@ def test_a_header_that_isnt_an_address_doesnt_make_a_new_visitor(monkeypatch):
 def test_a_port_after_the_address_doesnt_make_a_new_visitor(monkeypatch, addresses, other):
     monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "2/min"})
     codes = [
-        Client().get("/api/health", headers={"X-Forwarded-For": text}).status_code
-        for text in (*addresses, other)
+        Client(REMOTE_ADDR=text).get("/api/health").status_code for text in (*addresses, other)
     ]
     assert codes == [200, 200, 429, 200]
 
@@ -426,6 +426,23 @@ def test_a_port_after_the_address_doesnt_make_a_new_visitor(monkeypatch, address
 def test_a_visitor_without_an_address_is_still_counted(monkeypatch):
     monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "1/min"})
     assert [Client(REMOTE_ADDR=None).get("/api/health").status_code for _ in "ab"] == [200, 429]
+
+
+@pytest.mark.parametrize(("proxies", "second"), [(None, 429), ("1", 200)])
+def test_the_address_header_only_counts_behind_our_own_proxy(
+    monkeypatch, settings, proxies, second
+):
+    if proxies:
+        monkeypatch.setenv("NUM_PROXIES", proxies)
+    else:
+        monkeypatch.delenv("NUM_PROXIES", raising=False)
+    settings.REST_FRAMEWORK = runpy.run_path(settings_file.__file__)["REST_FRAMEWORK"]
+    monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "1/min"})
+    codes = [
+        Client().get("/api/health", headers={"X-Forwarded-For": address}).status_code
+        for address in ("192.0.2.1", "192.0.2.2")
+    ]
+    assert codes == [200, second]
 
 
 def test_requests_at_the_same_time_are_all_counted(monkeypatch):

@@ -7,6 +7,7 @@ services:
       TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
       OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
+      NUM_PROXIES: 1 # nginx, in the web service, tells the API who the visitor is
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
   web:
