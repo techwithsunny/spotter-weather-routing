@@ -59,7 +59,8 @@ no travel as ">1.00" and ">3.0".
 
 ## Routes
 
-Asked for in this order. The first that answers is used:
+Asked for in this order. The first with three routes is used. If a truck router has fewer, the next
+truck router is asked and the longer list wins. A car router is only used when no truck router answers:
 
 1. TomTom, when `TOMTOM_API_KEY` is set (truck mode, gross weight, departure time, traffic).
 2. Valhalla on FOSSGIS's public server, no key. Real truck profile with gross weight, 65 mph cap.

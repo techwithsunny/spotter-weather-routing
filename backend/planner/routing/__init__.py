@@ -88,19 +88,32 @@ def _find(
     cache = caches["routes"]
     if (cached := cache.get(key)) is not None:
         return cached
-    failure = PlannerError("no_route", "No truck route was found between these places.", 422)
+    failure: PlannerError | None = None
+    found: RouteSet | None = None
     for provider in providers:
+        if found and not provider.truck_rules:
+            break  # two truck routes beat three car routes
         try:
             routes = _collect(provider, origin, destination, gross_lb, depart)
         except PlannerError as error:
             log.warning("%s gave no route: %s", provider.name, error.code)
             failure = error
             continue
-        if routes:
+        if routes and (found is None or len(routes) > len(found.routes)):
             found = RouteSet(provider.name, provider.truck_rules, routes)
-            best = provider is providers[0] and len(routes) == WANTED
-            cache.set(key, found, CACHE_SECONDS if best else RETRY_SECONDS)
-            return found
+        if found and len(found.routes) == WANTED:
+            break
+    if found:
+        best = (
+            failure is None
+            and len(found.routes) == WANTED
+            and found.truck_rules == providers[0].truck_rules
+        )
+        cache.set(key, found, CACHE_SECONDS if best else RETRY_SECONDS)
+        return found
+    failure = failure or PlannerError(
+        "no_route", "No truck route was found between these places.", 422
+    )
     if failure.code == "upstream_rejected":
         failure = PlannerError(
             "no_route",
@@ -168,7 +181,7 @@ def _ask(
     time.sleep(max(0.0, turn - time.monotonic()))
     try:
         return provider.fetch(origin, via, destination, gross_lb, depart)
-    except (KeyError, IndexError, TypeError, ValueError) as error:
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError) as error:
         log.warning("%s sent a route that can't be read: %r", provider.name, error)
         raise PlannerError("upstream", f"{provider.name} sent an unreadable answer.") from error
 

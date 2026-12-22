@@ -120,6 +120,53 @@ def test_an_unreadable_answer_falls_through_to_the_next_provider(monkeypatch):
     assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Mended"
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "second_is_truck", "used"),
+    [
+        ([STRAIGHT, NORTH], [STRAIGHT, NORTH, SOUTH], True, "Second"),
+        ([STRAIGHT, NORTH], [STRAIGHT, NORTH], True, "First"),
+        ([STRAIGHT, NORTH], [STRAIGHT, NORTH, SOUTH], False, "First"),  # never trucks for cars
+    ],
+)
+def test_too_few_routes_asks_the_next_truck_provider(
+    monkeypatch, first, second, second_is_truck, used
+):
+    def answers(routes):
+        return lambda origin, via, *_: [] if via else routes
+
+    chain = [
+        Provider("First", answers(first), True, 9999, 0),
+        Provider("Second", answers(second), second_is_truck, 9999, 0),
+    ]
+    monkeypatch.setattr(routing, "_providers", lambda miles: chain)
+    caches["routes"].clear()
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == used
+
+
+def test_a_broken_second_provider_keeps_the_first_ones_routes(monkeypatch):
+    def broken(*_):
+        raise AttributeError("a street with no name")
+
+    chain = [
+        Provider("First", lambda _, via, *__: [] if via else [STRAIGHT, NORTH], True, 9999, 0),
+        Provider("Broken", broken, True, 9999, 0),
+    ]
+    monkeypatch.setattr(routing, "_providers", lambda miles: chain)
+    caches["routes"].clear()
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "First"
+
+
+def test_car_routes_standing_in_for_truck_routes_arent_kept_long(monkeypatch):
+    chain = [Provider("Empty", lambda *_: [], True, 9999, 0)]
+    chain.append(Provider("Car", lambda *_: [STRAIGHT, NORTH, SOUTH], False, 9999, 0))
+    monkeypatch.setattr(routing, "_providers", lambda miles: chain)
+    monkeypatch.setattr(routing, "RETRY_SECONDS", 0)
+    caches["routes"].clear()
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Car"
+    chain[0] = Provider("Truck", lambda *_: [STRAIGHT, NORTH, SOUTH], True, 9999, 0)
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Truck"
+
+
 def test_detour_limit_holds_when_a_faster_route_turns_up_later(provider):
     slow = Route(NORTH.points, NORTH.miles, [s * 1.8 for s in NORTH.seconds], [])
     provider([slow, STRAIGHT, SOUTH])
