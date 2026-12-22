@@ -36,19 +36,25 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "OPTIONS": {"MAX_ENTRIES": 6000},
-    }
+    },
+    # On their own because each entry is about 100 KB, where a forecast is 3 KB.
+    "routes": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "routes",
+        "OPTIONS": {"MAX_ENTRIES": 300},
+    },
 }
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
-    "DEFAULT_PERMISSION_CLASSES": [],
+    "DEFAULT_PERMISSION_CLASSES": ["planner.permissions.NotFromAnotherSite"],
     "UNAUTHENTICATED_USER": None,
     "EXCEPTION_HANDLER": "planner.views.exception_handler",
     # One visitor shouldn't use up the free upstream limits everyone shares.
     "NUM_PROXIES": 1,
-    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle"],
+    "DEFAULT_THROTTLE_CLASSES": ["planner.throttles.VisitorThrottle"],
     "DEFAULT_THROTTLE_RATES": {"anon": "120/min", "trip": "24/min"},
 }
 

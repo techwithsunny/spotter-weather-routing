@@ -4,6 +4,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 
 from django.conf import settings
 from django.core.cache import cache
@@ -11,6 +12,7 @@ from django.core.cache import cache
 from .errors import PlannerError
 from .geo import LatLon
 from .http import fetch_json
+from .limits import once, spend_weather, visitor
 from .risk import Conditions
 
 HOUR = 3600
@@ -107,7 +109,20 @@ def _load_cells(cells: list[LatLon], start: float, end: float) -> dict[LatLon, S
     missing = [cell for cell in cells if cell not in found]
     for i in range(0, len(missing), BATCH):
         batch = missing[i : i + BATCH]
-        fetched = dict(zip(batch, _fetch(batch, first, last), strict=True))
+        # Shared per visitor, so that nobody is refused because of someone else's limit.
+        same = f"wx:{visitor()}:{first}:{last}:{batch}"
+        found |= once(same, partial(_fetch_batch, batch, keys, first, last))
+    return found
+
+
+def _fetch_batch(
+    batch: list[LatLon], keys: dict[LatLon, str], first: int, last: int
+) -> dict[LatLon, Series]:
+    # An identical request may have finished between the first look and now.
+    cached = cache.get_many([keys[cell] for cell in batch])
+    found = {cell: cached[keys[cell]] for cell in batch if keys[cell] in cached}
+    if missing := [cell for cell in batch if cell not in found]:
+        fetched = dict(zip(missing, _fetch(missing, first, last), strict=True))
         cache.set_many({keys[cell]: series for cell, series in fetched.items()}, CACHE_SECONDS)
         found |= fetched
     return found
@@ -129,7 +144,11 @@ def _fetch(cells: list[LatLon], first: int, last: int) -> list[Series]:
     if settings.OPEN_METEO_API_KEY:
         data["apikey"] = settings.OPEN_METEO_API_KEY
     payload = fetch_json(
-        "Open-Meteo", "POST", f"https://{host}.open-meteo.com/v1/forecast", data=data
+        "Open-Meteo",
+        "POST",
+        f"https://{host}.open-meteo.com/v1/forecast",
+        before=lambda: None if settings.OPEN_METEO_API_KEY else spend_weather(len(cells)),
+        data=data,
     )
     results = payload if isinstance(payload, list) else [payload]
     if len(results) != len(cells):

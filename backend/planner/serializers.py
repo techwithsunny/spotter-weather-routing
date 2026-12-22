@@ -56,8 +56,11 @@ class TripSerializer(serializers.Serializer):
         depart = attrs["depart"]
         if depart.tzinfo is None:
             depart = depart.replace(tzinfo=ZoneInfo(timezone_at(attrs["origin"])))
-        depart = depart.astimezone(UTC)
         now = datetime.now(UTC)
+        try:
+            depart = depart.astimezone(UTC)
+        except OverflowError as error:  # the year 1 or 9999
+            raise serializers.ValidationError({"depart": "Enter a departure date."}) from error
         if depart < now - timedelta(hours=1):
             raise serializers.ValidationError({"depart": "That departure time has passed."})
         if depart > now + timedelta(days=MAX_DAYS_AHEAD):
@@ -67,6 +70,8 @@ class TripSerializer(serializers.Serializer):
         attrs["depart"] = depart.timestamp()
         if "storm_from" in attrs:
             attrs["storm_from"] = attrs["storm_from"].timestamp()
+            if abs(attrs["storm_from"] - attrs["depart"]) > 2 * MAX_DAYS_AHEAD * 86400:
+                raise serializers.ValidationError({"storm_from": "Pick a time near the departure."})
         return attrs
 
     def to_trip(self) -> Trip:
