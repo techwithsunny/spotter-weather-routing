@@ -82,14 +82,15 @@ MapLibre's built-in heatmap layer shows how dense points are, not what they meas
 are drawn on a small canvas over the map. All 48 hours arrive in one response. Moving the slider
 only repaints that canvas and moves the truck, and React re-renders the timeline and nothing else.
 
-Measured at 1440 x 900 on an Apple M5 Pro, about 5 seconds each. The last row is the live site. The
-first two were taken before the final change to how the edge of the heatmap fades:
+Measured at 1440 x 900 on an Apple M5 Pro, 4 to 5 seconds each. The last two rows are the live site.
+The first two were taken on an earlier build:
 
 | | Playing | Dragging |
 |---|---|---|
 | 60 Hz screen | 60 fps, worst frame 16.8 ms | 60 fps, worst frame 16.8 ms |
 | 2x pixels, CPU slowed 6x, 120 Hz | 82 fps, worst frame 24.2 ms | 120 fps, worst frame 17.1 ms |
-| Live site, frame cap lifted | 485 fps, worst frame 6.2 ms | 241 fps, worst frame 18.8 ms |
+| Live site, 120 Hz | 120 fps, worst frame 9.4 ms | 120 fps, worst frame 9.4 ms |
+| Live site, frame cap lifted | 410 fps, worst frame 5.5 ms | 442 fps, worst frame 18.0 ms |
 
 Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in before judging this.
 
