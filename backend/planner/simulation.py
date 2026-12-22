@@ -1,4 +1,4 @@
-"""A made-up storm for demos, so every tier and both load rules can be seen on a calm day.
+"""A made-up storm for demos, so every tier and a load rule can be seen on a calm day.
 
 Only used when the user turns it on. The API and the UI both label it as simulated.
 """
@@ -35,9 +35,10 @@ class SimulatedStorm:
         strength = interpolate(distance, [0.0, 0.35, 1.0, 1.8], [1.0, 0.8, 0.35, 0.0])
         strength *= math.exp(-((hours / 16) ** 2))
         wind = round(9 + 50 * strength, 1)
+        # Rain and snow reach "high" out at the edge, before a loaded truck's wind limits take over.
         return Conditions(
             wind_mph=wind,
-            rain_in_hr=round(0.45 * strength if place[0] < center[0] else 0.0, 3),
-            snow_in_hr=round(2.4 * strength**2 if place[0] >= center[0] else 0.0, 3),
+            rain_in_hr=round(0.7 * strength if place[0] < center[0] else 0.0, 3),
+            snow_in_hr=round(3.0 * strength if place[0] >= center[0] else 0.0, 3),
             gust_mph=round(wind * 1.35, 1),
         )

@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
 
 from ..errors import PlannerError
 from ..geo import LatLon, Route, miles_between, simplify
+from ..limits import keep_back, once, time_left
 from . import osrm, tomtom, valhalla
 
 log = logging.getLogger(__name__)
@@ -27,7 +28,8 @@ MAX_DOUBLED_BACK = 0.03  # share of a route that may retrace itself, such as an 
 SIDE_STEPS = (0.22, -0.22, 0.12, -0.12, 0.35, -0.35)
 MIN_MILES = 0.5  # both ends can snap to the same spot on the road, which isn't a trip
 CACHE_SECONDS = 60 * 60
-RETRY_SECONDS = 2 * 60  # fewer than three routes may only mean that a provider was busy
+WEATHER_SECONDS = 15.0  # of a trip's time, kept back for the forecast
+RETRY_SECONDS = 2 * 60  # for a second-best answer, which may only mean a provider was busy
 
 # (origin, via or None, destination, gross weight, departure) -> routes
 Fetch = Callable[[LatLon, LatLon | None, LatLon, float, float], list[Route]]
@@ -69,11 +71,23 @@ def find_routes(origin: LatLon, destination: LatLon, gross_lb: float, depart: fl
     providers = _providers(miles_between(origin, destination))
     # Only TomTom uses the departure time, so only its answers depend on it.
     when = int(depart) if providers[0].uses_departure else 0
-    trip = f"{origin}:{destination}:{gross_lb:.0f}:{when}"
+    trip = f"{origin}:{destination}:{gross_lb}:{when}"
     key = "routes:" + hashlib.sha256(trip.encode()).hexdigest()
+    with keep_back(WEATHER_SECONDS):
+        return once(key, lambda: _find(key, providers, origin, destination, gross_lb, depart))
+
+
+def _find(
+    key: str,
+    providers: list[Provider],
+    origin: LatLon,
+    destination: LatLon,
+    gross_lb: float,
+    depart: float,
+) -> RouteSet:
+    cache = caches["routes"]
     if (cached := cache.get(key)) is not None:
         return cached
-
     failure = PlannerError("no_route", "No truck route was found between these places.", 422)
     for provider in providers:
         try:
@@ -84,7 +98,8 @@ def find_routes(origin: LatLon, destination: LatLon, gross_lb: float, depart: fl
             continue
         if routes:
             found = RouteSet(provider.name, provider.truck_rules, routes)
-            cache.set(key, found, CACHE_SECONDS if len(routes) == WANTED else RETRY_SECONDS)
+            best = provider is providers[0] and len(routes) == WANTED
+            cache.set(key, found, CACHE_SECONDS if best else RETRY_SECONDS)
             return found
     if failure.code == "upstream_rejected":
         failure = PlannerError(
@@ -99,12 +114,15 @@ def _collect(
     provider: Provider, origin: LatLon, destination: LatLon, gross_lb: float, depart: float
 ) -> list[Route]:
     pool: list[Route] = []
+    direct: list[Route] = []
     kept: list[Route] = []
     for route in _candidates(provider, origin, destination, gross_lb, depart):
         if route.distance_mi < MIN_MILES:
             continue
         pool.append(route)
-        kept = _choose(pool)
+        if doubled_back(route) <= MAX_DOUBLED_BACK:
+            direct.append(route)
+        kept = _choose(direct or pool)
         if len(kept) == WANTED:
             break
     # Tolerance grows with the trip: 50 ft on a short hop, about 500 ft coast to coast.
@@ -117,6 +135,8 @@ def _candidates(
     """The provider's own alternatives, then real routes through a point off to one side."""
     yield from _ask(provider, origin, None, destination, gross_lb, depart)
     for side in SIDE_STEPS:
+        if time_left() < 1:
+            return
         via = side_point(origin, destination, side)
         try:
             yield from _ask(provider, origin, via, destination, gross_lb, depart)
@@ -128,7 +148,7 @@ def _candidates(
 
 
 _turn = threading.Lock()
-_last_call: dict[str, float] = {}
+_next_call: dict[str, float] = {}
 
 
 def _ask(
@@ -141,9 +161,9 @@ def _ask(
 ) -> list[Route]:
     """One call to a provider, spaced out so that concurrent trips share its rate limit."""
     with _turn:
-        due = _last_call.get(provider.name, -math.inf) + provider.pause_s
-        time.sleep(max(0.0, due - time.monotonic()))
-        _last_call[provider.name] = time.monotonic()
+        turn = max(_next_call.get(provider.name, -math.inf), time.monotonic())
+        _next_call[provider.name] = turn + provider.pause_s
+    time.sleep(max(0.0, turn - time.monotonic()))
     try:
         return provider.fetch(origin, via, destination, gross_lb, depart)
     except (KeyError, IndexError, TypeError, ValueError) as error:
@@ -161,8 +181,7 @@ def side_point(origin: LatLon, destination: LatLon, side: float) -> LatLon:
 
 def _choose(pool: list[Route]) -> list[Route]:
     """The fastest route, then each next fastest that is a different road and not a long detour."""
-    direct = [route for route in pool if doubled_back(route) <= MAX_DOUBLED_BACK]
-    ranked = sorted(direct or pool, key=lambda route: route.drive_s)
+    ranked = sorted(pool, key=lambda route: route.drive_s)
     size = _cell_size(pool[0])  # one size for all, or the footprints can't be compared
     kept: list[Route] = []
     taken: list[set[tuple[int, int]]] = []
