@@ -37,7 +37,7 @@ Optional keys go in the environment of the API. `backend/.env.example` lists the
 
 | Name | What it changes |
 |---|---|
-| `TOMTOM_API_KEY` | Routes come from TomTom first (truck mode, live traffic). The hosted app uses it. Checked on live trips from 90 to 2,877 miles. |
+| `TOMTOM_API_KEY` | Routes come from TomTom first (truck mode, live traffic). The hosted app uses it. Checked on live trips from 440 to 3,350 miles. Where it finds fewer than three different roads, as from Chicago to Milwaukee, Valhalla's truck routes are used. |
 | `OPEN_METEO_API_KEY` | Uses Open-Meteo's paid host and its higher limits. |
 
 ## How it works
