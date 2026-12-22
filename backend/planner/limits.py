@@ -29,6 +29,7 @@ WEATHER_LIMITS = ((60.0, 580), (HOUR, 4_900), (DAY, 9_800))
 WEATHER_SHARE = ((60.0, 480), (HOUR, 3_000), (DAY, 6_000))  # the most one visitor can use
 TOMTOM_A_DAY = 640  # its free plan allows 20,000 route requests a month
 TOMTOM_SHARE = 200  # the most one visitor can use, about 60 new trips
+OVER_SHARE = "over_share"  # our own refusal, unlike a "rate_limited" from TomTom itself
 SEARCHES_A_MINUTE = 300  # calls to Photon, a free service that asks for fair use
 
 _guard = threading.Lock()
@@ -183,7 +184,7 @@ def spend_tomtom() -> None:
     """Count one TomTom call. A refusal sends the trip to the next routing engine."""
     with _guard:
         if not _tomtom_room():
-            raise PlannerError("rate_limited", "TomTom's daily limit is used up.", 503)
+            raise PlannerError(OVER_SHARE, "TomTom's daily limit is used up.", 503)
         _tomtom.append((time.monotonic(), visitor()))
 
 

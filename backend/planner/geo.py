@@ -31,6 +31,8 @@ def decode_polyline(encoded: str, precision: int) -> list[LatLon]:
         for _ in range(2):
             shift = value = 0
             while True:
+                if shift > 35:  # a coordinate needs 30 bits, and work grows with their square
+                    raise ValueError("A number in the line is too long")
                 chunk = ord(encoded[index]) - 63
                 index += 1
                 value |= (chunk & 0x1F) << shift
@@ -74,9 +76,14 @@ class Route:
 
     def at_mile(self, mile: float) -> tuple[LatLon, float]:
         """Position and driving seconds at a distance along the route."""
-        lat = interpolate(mile, self.miles, [p[0] for p in self.points])
-        lon = interpolate(mile, self.miles, [p[1] for p in self.points])
-        return (lat, lon), interpolate(mile, self.miles, self.seconds)
+        if mile >= self.distance_mi:  # several points can share the last mile, such as in a yard
+            return self.points[-1], self.drive_s
+        i = bisect_left(self.miles, mile)
+        near = slice(max(i - 1, 0), i + 1)  # the points either side, or the end it's past
+        miles, points = self.miles[near], self.points[near]
+        lat = interpolate(mile, miles, [p[0] for p in points])
+        lon = interpolate(mile, miles, [p[1] for p in points])
+        return (lat, lon), interpolate(mile, miles, self.seconds[near])
 
 
 def cumulative_miles(points: list[LatLon], total_mi: float) -> list[float]:

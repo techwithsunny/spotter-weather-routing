@@ -3,18 +3,19 @@
 import hashlib
 import logging
 import math
+import operator
 import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import accumulate, pairwise
 
 from django.conf import settings
 from django.core.cache import caches
 
 from ..errors import PlannerError
 from ..geo import LatLon, Route, miles_between, simplify
-from ..limits import keep_back, once, time_left, tomtom_room
+from ..limits import OVER_SHARE, keep_back, once, time_left, tomtom_room
 from . import osrm, tomtom, valhalla
 
 log = logging.getLogger(__name__)
@@ -31,6 +32,14 @@ CACHE_SECONDS = 60 * 60
 WEATHER_SECONDS = 15.0  # of a trip's time, kept back for the forecast
 NO_TOMTOM = ":no-tomtom"  # ends the cache key of routes found without all of TomTom's
 RETRY_SECONDS = 2 * 60  # for a second-best answer, which may only mean a provider was busy
+# What a real answer stays well inside. Coast to coast is about 3,000 miles and tens of thousands
+# of points. We ask for three routes.
+MAX_ROUTES = 10
+MAX_POINTS = 250_000
+MAX_MILES = 10_000.0
+MAX_DRIVE_S = MAX_MILES / 20 * 3600  # at 20 mph
+MAX_MPH = 100.0
+ROUNDING = 1e-6  # how far a running total may slip back, in miles or seconds
 
 # (origin, via or None, destination, gross weight, departure) -> routes
 Fetch = Callable[[LatLon, LatLon | None, LatLon, float, float], list[Route]]
@@ -77,6 +86,7 @@ def find_routes(origin: LatLon, destination: LatLon, gross_lb: float, depart: fl
     if providers[0].name == "TomTom" and not caches["routes"].get(key) and not tomtom_room():
         # Kept apart, so one visitor's used-up share doesn't pick the router for everyone.
         providers, key = providers[1:], key + NO_TOMTOM
+
     with keep_back(WEATHER_SECONDS):
         return once(key, lambda: _find(key, providers, origin, destination, gross_lb, depart))
 
@@ -94,33 +104,41 @@ def _find(
         return cached
     failure: PlannerError | None = None
     found: RouteSet | None = None
+    troubles: set[str] = set()  # why a provider may have had more routes than it gave
     for provider in providers:
         if found and not provider.truck_rules:
             break  # two truck routes beat three car routes
+        missed: set[str] = set()
         try:
-            routes = _collect(provider, origin, destination, gross_lb, depart)
+            routes = _collect(provider, origin, destination, gross_lb, depart, missed)
         except PlannerError as error:
             log.warning("%s gave no route: %s", provider.name, error.code)
             failure = error
+            troubles.add(error.code)
             continue
+        if len(routes) < WANTED:
+            troubles |= missed
         if routes and (found is None or len(routes) > len(found.routes)):
             found = RouteSet(provider.name, provider.truck_rules, routes)
         if found and len(found.routes) == WANTED:
             break
     if found:
         best = (
-            failure is None
+            not troubles
             and len(found.routes) == WANTED
             and found.truck_rules == providers[0].truck_rules
         )
-        if not best and providers[0].name == "TomTom" and not tomtom_room():
+        if OVER_SHARE in troubles:
             key += NO_TOMTOM  # this visitor's share ran out halfway
-        cache.set(key, found, CACHE_SECONDS if best else RETRY_SECONDS)
+        if best:
+            cache.set(key, found, CACHE_SECONDS)
+        else:
+            cache.add(key, found, RETRY_SECONDS)  # never in place of a better one
         return found
     failure = failure or PlannerError(
         "no_route", "No truck route was found between these places.", 422
     )
-    if failure.code == "upstream_rejected":
+    if failure.code in ("upstream_rejected", OVER_SHARE):
         failure = PlannerError(
             "no_route",
             "No truck route was found between these places. Try a nearby city or a lighter load.",
@@ -130,12 +148,17 @@ def _find(
 
 
 def _collect(
-    provider: Provider, origin: LatLon, destination: LatLon, gross_lb: float, depart: float
+    provider: Provider,
+    origin: LatLon,
+    destination: LatLon,
+    gross_lb: float,
+    depart: float,
+    missed: set[str],
 ) -> list[Route]:
     pool: list[Route] = []
     direct: list[Route] = []
     kept: list[Route] = []
-    for route in _candidates(provider, origin, destination, gross_lb, depart):
+    for route in _candidates(provider, origin, destination, gross_lb, depart, missed):
         if route.distance_mi < MIN_MILES:
             continue
         pool.append(route)
@@ -149,12 +172,18 @@ def _collect(
 
 
 def _candidates(
-    provider: Provider, origin: LatLon, destination: LatLon, gross_lb: float, depart: float
+    provider: Provider,
+    origin: LatLon,
+    destination: LatLon,
+    gross_lb: float,
+    depart: float,
+    missed: set[str],
 ) -> Iterator[Route]:
     """The provider's own alternatives, then real routes through a point off to one side."""
     yield from _ask(provider, origin, None, destination, gross_lb, depart)
     for side in SIDE_STEPS:
         if time_left() < 1:
+            missed.add("busy")
             return
         via = side_point(origin, destination, side)
         try:
@@ -162,7 +191,9 @@ def _candidates(
         except PlannerError as error:
             # A via point can land in a lake or a desert. The next one may not.
             log.info("%s: via point at %+.2f gave %s", provider.name, side, error.code)
-            if error.code == "rate_limited":
+            if error.code != "upstream_rejected":
+                missed.add(error.code)
+            if error.code in ("rate_limited", OVER_SHARE):
                 return
 
 
@@ -186,10 +217,36 @@ def _ask(
         _next_call[provider.name] = turn + provider.pause_s
     time.sleep(max(0.0, turn - time.monotonic()))
     try:
-        return provider.fetch(origin, via, destination, gross_lb, depart)
-    except (AttributeError, KeyError, IndexError, TypeError, ValueError) as error:
+        routes = provider.fetch(origin, via, destination, gross_lb, depart)
+        _check(routes)
+        return routes
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, OverflowError) as error:
         log.warning("%s sent a route that can't be read: %r", provider.name, error)
         raise PlannerError("upstream", f"{provider.name} sent an unreadable answer.") from error
+
+
+def _check(routes: list[Route]) -> None:
+    """Refuse numbers no real route has. Later steps do work for every mile, so they must add up."""
+    if len(routes) > MAX_ROUTES:
+        raise ValueError(f"{len(routes)} routes")
+    for route in routes:
+        if not 2 <= len(route.points) <= MAX_POINTS:
+            raise ValueError(f"{len(route.points)} points")
+        # Both tests are written so that nan fails too.
+        if not all(-90 <= lat <= 90 and -180 <= lon <= 180 for lat, lon in route.points):
+            raise ValueError("a point off the map")
+        for totals, most in ((route.miles, MAX_MILES), (route.seconds, MAX_DRIVE_S)):
+            if len(totals) != len(route.points):
+                raise ValueError(f"{len(totals)} totals for {len(route.points)} points")
+            # Every step counts, because a stretch backwards can hide a huge one.
+            rising = all(b >= a - ROUNDING for a, b in pairwise(totals))
+            if not (0 <= totals[0] < 1 and rising and totals[-1] <= most):
+                raise ValueError(f"totals from {totals[0]} to {totals[-1]} that don't add up")
+        # No stretch may be faster than any road, or the truck would be early for its weather.
+        ahead = [m - s / 3600 * MAX_MPH for m, s in zip(route.miles, route.seconds, strict=True)]
+        gains = map(operator.sub, ahead, accumulate(ahead, min))
+        if max(gains) > MIN_MILES:
+            raise ValueError("a stretch faster than any road")
 
 
 def side_point(origin: LatLon, destination: LatLon, side: float) -> LatLon:
