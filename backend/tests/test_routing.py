@@ -1,0 +1,248 @@
+import json
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+from django.core.cache import cache
+
+from planner import routing
+from planner.errors import PlannerError
+from planner.geo import Route, cumulative_miles, miles_between
+from planner.routing import (
+    Provider,
+    doubled_back,
+    find_routes,
+    footprint,
+    osrm,
+    shared,
+    side_point,
+    tomtom,
+    valhalla,
+)
+from planner.routing.roads import longest_roads, main_roads
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def path(*corners, mph=60):
+    points = [
+        (a[0] + (b[0] - a[0]) * n / 40, a[1] + (b[1] - a[1]) * n / 40)
+        for a, b in pairwise(corners)
+        for n in range(40)
+    ] + [corners[-1]]
+    miles = cumulative_miles(points, sum(miles_between(a, b) for a, b in pairwise(points)))
+    return Route(points, miles, [mile / mph * 3600 for mile in miles], [])
+
+
+STRAIGHT = path((40, -100), (40, -97))
+NORTH = path((40, -100), (40.6, -98.5), (40, -97))
+SOUTH = path((40, -100), (39.4, -98.5), (40, -97))
+SPUR = path((40, -100), (40, -98.5), (40.5, -98.5), (40, -98.5), (40, -97))
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    """Install a fake provider that returns the given answers in order."""
+
+    def install(*answers, name="Fake"):
+        cache.clear()
+        queue = list(answers)
+        asked = []
+
+        def fetch(origin, via, destination, gross_lb, depart):
+            asked.append(via)
+            answer = queue.pop(0) if queue else []
+            if isinstance(answer, PlannerError):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(
+            routing, "_providers", lambda miles: [Provider(name, fetch, True, 9999, 0)]
+        )
+        return asked
+
+    return install
+
+
+def test_three_alternatives_need_no_extra_calls(provider):
+    asked = provider([STRAIGHT, NORTH, SOUTH])
+    assert len(find_routes((40, -100), (40, -97), 60_000, 0).routes) == 3
+    assert asked == [None]
+
+
+def test_duplicates_are_replaced_by_real_routes_through_a_side_point(provider):
+    asked = provider([STRAIGHT, STRAIGHT], [NORTH], [SOUTH])
+    found = find_routes((40, -100), (40, -97), 60_000, 0).routes
+    assert len(found) == 3
+    assert asked[0] is None and all(asked[1:])
+
+
+def test_a_duplicate_of_a_longer_route_is_caught(provider):
+    # NORTH is longer than STRAIGHT, so each on its own would get a different comparison grid.
+    provider([STRAIGHT, NORTH, NORTH])
+    assert len(find_routes((40, -100), (40, -97), 60_000, 0).routes) == 2
+
+
+def test_a_failed_side_point_doesnt_lose_the_routes_found(provider):
+    provider([STRAIGHT], PlannerError("upstream_rejected", ""), [NORTH])
+    assert len(find_routes((40, -100), (40, -97), 60_000, 0).routes) == 2
+
+
+def test_routes_that_double_back_or_take_too_long_are_dropped(provider):
+    slow = Route(NORTH.points, NORTH.miles, [s * 2 for s in NORTH.seconds], [])
+    provider([STRAIGHT], [SPUR], [slow])
+    assert len(find_routes((40, -100), (40, -97), 60_000, 0).routes) == 1
+
+
+def test_routes_come_back_fastest_first(provider):
+    provider([NORTH, STRAIGHT, SOUTH])
+    times = [r.drive_s for r in find_routes((40, -100), (40, -97), 60_000, 0).routes]
+    assert times == sorted(times)
+
+
+def test_every_provider_failing_raises(provider):
+    provider(PlannerError("upstream_rejected", ""))
+    with pytest.raises(PlannerError, match="No truck route"):
+        find_routes((40, -100), (40, -97), 60_000, 0)
+
+
+def test_an_unreadable_answer_falls_through_to_the_next_provider(monkeypatch):
+    def broken(*_):
+        raise KeyError("trip")
+
+    chain = [Provider("Broken", broken, True, 9999, 0)]
+    chain.append(Provider("Backup", lambda *_: [STRAIGHT, NORTH, SOUTH], False, 9999, 0))
+    monkeypatch.setattr(routing, "_providers", lambda miles: chain)
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Backup"
+
+
+def test_detour_limit_holds_when_a_faster_route_turns_up_later(provider):
+    slow = Route(NORTH.points, NORTH.miles, [s * 1.8 for s in NORTH.seconds], [])
+    provider([slow, STRAIGHT, SOUTH])
+    times = [r.drive_s for r in find_routes((40, -100), (40, -97), 60_000, 0).routes]
+    assert times[-1] <= 1.6 * times[0]
+
+
+def test_overlap_and_doubling_back():
+    same = footprint(STRAIGHT, 0.01)
+    assert shared(same, same) == 1
+    assert shared(same, footprint(NORTH, 0.01)) < 0.2
+    assert doubled_back(STRAIGHT) == 0
+    assert doubled_back(SPUR) > 0.1
+
+
+def test_side_points_fall_on_both_sides():
+    north, south = (side_point((40, -100), (40, -98), side) for side in (0.2, -0.2))
+    assert north[0] > 40 > south[0]
+    assert north[1] == south[1] == -99
+
+
+def test_provider_choice(settings):
+    settings.TOMTOM_API_KEY = ""
+    assert [p.name for p in routing._providers(400)] == ["Valhalla", "OSRM"]
+    assert [p.name for p in routing._providers(2400)] == ["OSRM"]
+    settings.TOMTOM_API_KEY = "set"
+    assert routing._providers(400)[0].name == "TomTom"
+
+
+def assert_consistent(route):
+    assert len(route.points) == len(route.miles) == len(route.seconds)
+    assert route.miles == sorted(route.miles)
+    assert route.seconds == sorted(route.seconds)
+    assert route.miles[0] == route.seconds[0] == 0
+
+
+def test_parses_a_real_valhalla_answer():
+    trip = json.loads((FIXTURES / "valhalla.json").read_text())["trip"]
+    route = valhalla.parse_trip(trip)
+    assert_consistent(route)
+    assert route.distance_mi == pytest.approx(trip["summary"]["length"])
+    assert route.drive_s == pytest.approx(trip["summary"]["time"], rel=0.01)
+
+
+def test_parses_a_real_osrm_answer_and_caps_speed():
+    raw = json.loads((FIXTURES / "osrm.json").read_text())["routes"][0]
+    route = osrm.parse_route(raw)
+    assert_consistent(route)
+    assert route.distance_mi == pytest.approx(raw["distance"] / 1609.344, rel=0.01)
+    assert route.drive_s == pytest.approx(raw["duration"], rel=0.05)
+    hops = zip(route.miles, route.miles[1:], route.seconds, route.seconds[1:], strict=False)
+    assert all((m2 - m1) * 3600 <= 65.01 * (s2 - s1) for m1, m2, s1, s2 in hops)
+
+
+def test_tomtom_progress_is_interpolated():
+    route = tomtom.parse_route(
+        {
+            "legs": [{"points": [{"latitude": 40, "longitude": -100 + n} for n in (0, 1, 4)]}],
+            "progress": [
+                {"pointIndex": 0, "travelTimeInSeconds": 0, "distanceInMeters": 0},
+                {"pointIndex": 2, "travelTimeInSeconds": 100, "distanceInMeters": 3218.688},
+            ],
+            "sections": [
+                {"startPointIndex": 0, "endPointIndex": 2, "roadNumbers": [{"text": "I-80"}]}
+            ],
+        }
+    )
+    assert_consistent(route)
+    assert route.miles == pytest.approx([0, 0.5, 2], abs=0.001)
+    assert route.seconds == pytest.approx([0, 25, 100], abs=0.05)
+    assert route.roads == ["I-80"]
+
+
+def test_road_names():
+    assert longest_roads(
+        [("I 80;US 30", 90), ("WY 230", 40), ("Main Street", 99), ("I-25", 2)]
+    ) == [
+        "I-80",
+        "US-30",
+        "WY-230",
+    ]
+    assert main_roads(["I-80", "US-30"], [["I-80", "US-40"]]) == ["I-80", "US-30"]
+    assert main_roads(["I-80"], [["I-80"]]) == ["I-80"]
+    assert main_roads([], []) == []
+
+
+def test_a_faster_duplicate_replaces_the_slower_one(provider):
+    slower = Route(STRAIGHT.points, STRAIGHT.miles, [s * 1.2 for s in STRAIGHT.seconds], [])
+    long_way = Route(NORTH.points, NORTH.miles, _spread(NORTH, STRAIGHT.drive_s * 1.75), [])
+    provider([slower, long_way], [STRAIGHT])
+    found = find_routes((40, -100), (40, -97), 60_000, 0).routes
+    assert [round(r.drive_s) for r in found] == [round(STRAIGHT.drive_s)]
+
+
+def _spread(route, total_s):
+    return [mile / route.distance_mi * total_s for mile in route.miles]
+
+
+def test_a_first_answer_that_doubles_back_gives_way(provider):
+    provider([SPUR, STRAIGHT])
+    found = find_routes((40, -100), (40, -97), 60_000, 0).routes
+    assert [round(r.distance_mi) for r in found] == [round(STRAIGHT.distance_mi)]
+
+
+def test_ends_that_snap_together_are_not_a_route(provider):
+    provider([Route([(40, -100), (40, -100)], [0.0, 0.0], [0.0, 0.0], [])])
+    with pytest.raises(PlannerError, match="No truck route"):
+        find_routes((40, -100), (40.02, -100), 60_000, 0)
+
+
+def test_doubling_back_is_measured_in_miles_not_points():
+    dense = [(40, -100 + n / 1000) for n in range(1500)]
+    spur = [(40, -98.5), (40.15, -98.5), (40, -98.5)]
+    after = [(40, -98.5 + n / 1000) for n in range(1, 1500)]
+    sparse = doubled_back(path((40, -100), *spur, (40, -97)))
+    assert doubled_back(path(*dense, *spur, *after)) == pytest.approx(sparse, abs=0.005)
+    assert sparse > 0.03
+
+
+def test_valhalla_weight_is_rounded_up(monkeypatch):
+    sent = {}
+
+    def fake(*_, content):
+        sent.update(json.loads(content))
+        return {"trip": {"legs": []}}
+
+    monkeypatch.setattr(valhalla, "fetch_json", fake)
+    with pytest.raises((IndexError, ValueError, KeyError)):
+        valhalla.fetch((40, -100), None, (40, -97), 79_400, 0)
+    assert sent["costing_options"]["truck"]["weight"] == 36.1  # 36.015 tonnes
