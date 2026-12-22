@@ -5,10 +5,10 @@ driver pick the safest of three routes from weather, load weight and travel time
 
 Graded: 40% routes, weather, risk and recommendation logic. 40% UI, map and heatmap smoothness.
 15% code quality. 5% docs and a 5-10 minute Loom. The brief ends with "Prioritize correctness and
-clarity over extra features", so every addition has to earn its place. Sunny has to defend this
-code in an interview: keep each part small enough to explain.
+clarity over extra features", so every addition has to earn its place. Keep each part small enough
+to explain.
 
-The brief is a PDF Sunny holds. Don't commit it.
+The brief is a PDF kept outside the repo. Don't commit it.
 
 ## Read first
 
@@ -22,7 +22,7 @@ The brief is a PDF Sunny holds. Don't commit it.
 - `frontend/`: React 19, TypeScript, Vite, Material UI, MapLibre GL.
 - Hosting: one Vercel project with two services (`vercel.json`).
 
-Ask Sunny before adding any other dependency.
+Ask before adding any other dependency.
 
 ## Commands
 
