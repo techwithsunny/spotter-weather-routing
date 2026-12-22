@@ -49,7 +49,6 @@ export interface RouteOption extends Summary {
   roads: string[]
   geometry: [number, number][] // lon, lat
   miles: number[] // running distance at each geometry point
-  drive_s: number
   track: [number, number][] // seconds since departure, mile. Flat while the driver rests
   checkpoints: Checkpoint[]
 }
@@ -84,10 +83,8 @@ export interface Grid {
 
 export interface Heatmap {
   grid: Grid
-  start: string
   scales: Record<Exclude<LayerName, 'risk'>, [number, number, number, number]>
   layers: Record<LayerName, (number | null)[][]>
-  simulated: boolean
 }
 
 export class ApiError extends Error {
@@ -100,6 +97,14 @@ export class ApiError extends Error {
     this.retryAfter = retryAfter
   }
 }
+
+export const BUSY = 'Busy right now. Trying again in a moment.'
+/** Only a rate limit that ends within a minute or so is worth waiting for. */
+export const canWait = (count: number, error: Error) =>
+  count < 2 && error instanceof ApiError && (error.retryAfter ?? Infinity) <= 65
+/** Up to 3 seconds extra, so that everyone told to wait doesn't come back at once. */
+export const retryDelay = (_: number, error: Error) =>
+  ((error as ApiError).retryAfter ?? 1) * 1000 + Math.random() * 3000
 
 async function get<T>(path: string, params: Record<string, string>, signal: AbortSignal) {
   let response: Response

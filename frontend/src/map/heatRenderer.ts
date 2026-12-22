@@ -155,12 +155,14 @@ export class HeatRenderer {
         sum += w * (a + (b - a) * later)
         total += w
       }
-      if (total <= missing) {
-        // Mostly unknown. Leaving it clear is honest; borrowing the neighbours' color isn't.
+      const step = Math.min((sum / total) * scale + 0.5, RAMP_STEPS - 1) | 0
+      // As in risk.py, a missing reading means unknown unless the known ones say no travel. Leaving
+      // it clear is honest; borrowing the neighbours' color isn't.
+      if (missing && (total <= missing || step < RAMP_STEPS - 1)) {
         pixels[target[i]] = 0
         continue
       }
-      const color = colors[Math.min((sum / total) * scale + 0.5, RAMP_STEPS - 1) | 0]
+      const color = colors[step]
       const alpha = ((color >>> 24) * fade[i]) >> 8
       pixels[target[i]] = (color & 0xffffff) | (alpha << 24)
     }

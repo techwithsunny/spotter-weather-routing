@@ -2,7 +2,7 @@ import Autocomplete from '@mui/material/Autocomplete'
 import TextField from '@mui/material/TextField'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { fetchPlaces, type Place } from '../api'
+import { BUSY, canWait, fetchPlaces, type Place, retryDelay } from '../api'
 
 interface Props {
   label: string
@@ -33,6 +33,8 @@ export function PlaceField({ label, value, error, onChange }: Props) {
     queryFn: ({ signal }) => fetchPlaces(query, signal),
     enabled: searching && settled,
     staleTime: Infinity,
+    retry: canWait,
+    retryDelay,
   })
 
   return (
@@ -46,7 +48,7 @@ export function PlaceField({ label, value, error, onChange }: Props) {
       isOptionEqualToValue={(a, b) => a.lat === b.lat && a.lon === b.lon}
       filterOptions={(found) => found}
       loading={searching && (!settled || search.isFetching)}
-      loadingText="Searching"
+      loadingText={settled && search.failureCount ? BUSY : 'Searching'}
       noOptionsText={
         search.error
           ? search.error.message

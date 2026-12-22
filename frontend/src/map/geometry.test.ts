@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { RouteOption } from '../api'
-import { mileAtHour, positionAtMile, slice } from './geometry'
+import { hoursTo, mileAtHour, positionAtMile, slice } from './geometry'
 
 const route = {
   distance_mi: 100,
@@ -29,10 +29,16 @@ test('the truck follows its track and stands still while the driver rests', () =
 
 test('positions and slices follow the road', () => {
   expect(positionAtMile(route, 25)).toEqual([-99.5, 40])
+  expect(positionAtMile(route, -5)).toEqual([-100, 40])
   expect(positionAtMile(route, 500)).toEqual([-99, 41])
   expect(slice(route, 25, 75)).toEqual([
     [-99.5, 40],
     [-99, 40],
     [-99, 40.5],
   ])
+})
+
+test('hours to a checkpoint are counted across time zones', () => {
+  const checkpoints = [{ eta: '2026-12-23T08:00:00-07:00' }, { eta: '2026-12-23T11:30:00-06:00' }]
+  expect(hoursTo({ checkpoints } as unknown as RouteOption, 1)).toBe(2.5)
 })

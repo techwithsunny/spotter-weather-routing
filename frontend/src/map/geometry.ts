@@ -3,36 +3,24 @@ import type { RouteOption } from '../api'
 type Position = [number, number]
 
 /** y at x on a rising series, held flat past either end. */
-function interpolate(x: number, xs: number[], ys: number[]) {
+function interpolate(x: number, xs: number[], y: (index: number) => number) {
   let low = 0
   let high = xs.length - 1
-  if (x <= xs[0]) return ys[0]
-  if (x >= xs[high]) return ys[high]
+  if (x <= xs[0]) return y(0)
+  if (x >= xs[high]) return y(high)
   while (high - low > 1) {
     const middle = (low + high) >> 1
     if (xs[middle] <= x) low = middle
     else high = middle
   }
   const span = xs[high] - xs[low]
-  return span ? ys[low] + ((ys[high] - ys[low]) * (x - xs[low])) / span : ys[low]
+  return span ? y(low) + ((y(high) - y(low)) * (x - xs[low])) / span : y(low)
 }
 
-export function positionAtMile(route: RouteOption, mile: number): Position {
-  const { miles, geometry } = route
-  let low = 0
-  let high = miles.length - 1
-  while (high - low > 1) {
-    const middle = (low + high) >> 1
-    if (miles[middle] <= mile) low = middle
-    else high = middle
-  }
-  const span = miles[high] - miles[low]
-  const f = span ? Math.min(Math.max((mile - miles[low]) / span, 0), 1) : 0
-  return [
-    geometry[low][0] + (geometry[high][0] - geometry[low][0]) * f,
-    geometry[low][1] + (geometry[high][1] - geometry[low][1]) * f,
-  ]
-}
+export const positionAtMile = ({ miles, geometry }: RouteOption, mile: number): Position => [
+  interpolate(mile, miles, (i) => geometry[i][0]),
+  interpolate(mile, miles, (i) => geometry[i][1]),
+]
 
 /** The stretch of road between two distances. */
 export function slice(route: RouteOption, from: number, to: number): Position[] {
@@ -45,9 +33,13 @@ export function mileAtHour(route: RouteOption, hour: number) {
   return interpolate(
     hour * 3600,
     route.track.map(([seconds]) => seconds),
-    route.track.map(([, mile]) => mile),
+    (i) => route.track[i][1],
   )
 }
+
+/** Hours from the start to a checkpoint. */
+export const hoursTo = ({ checkpoints }: RouteOption, index: number) =>
+  (Date.parse(checkpoints[index].eta) - Date.parse(checkpoints[0].eta)) / 3_600_000
 
 /** Where to put a route's letter: the sampled point farthest from every other route. */
 export function labelPosition(route: RouteOption, others: RouteOption[]): Position {

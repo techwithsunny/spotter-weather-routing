@@ -2,56 +2,39 @@ import Add from '@mui/icons-material/Add'
 import Check from '@mui/icons-material/Check'
 import Link from '@mui/icons-material/Link'
 import Alert from '@mui/material/Alert'
-import AlertTitle from '@mui/material/AlertTitle'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import ButtonBase from '@mui/material/ButtonBase'
 import Skeleton from '@mui/material/Skeleton'
-import Tab from '@mui/material/Tab'
-import Tabs from '@mui/material/Tabs'
 import Typography from '@mui/material/Typography'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, fetchHeatmap, fetchPlan, type LayerName, type RouteOption, type Trip } from './api'
-import { CheckpointTable } from './components/CheckpointTable'
-import { Departures } from './components/Departures'
+import {
+  ApiError,
+  BUSY,
+  canWait,
+  fetchHeatmap,
+  fetchPlan,
+  type LayerName,
+  retryDelay,
+  type Trip,
+} from './api'
+import { Examples } from './components/Examples'
 import { HeatControls } from './components/HeatControls'
-import { RouteCard } from './components/RouteCard'
+import { Results, type View } from './components/Results'
 import { Timeline } from './components/Timeline'
 import { type Draft, TripForm } from './components/TripForm'
 import { dateTime, fromLocalInput, localInput, wholeNumber } from './format'
-import { HourStore, LAST_HOUR } from './hourStore'
-import { DEFAULT_TRIP, makeDraft, PRESETS } from './presets'
-import { tripFromQuery, tripToQuery } from './tripUrl'
+import { HourStore } from './hourStore'
+import { hoursTo } from './map/geometry'
+import { DEFAULT_TRIP, makeDraft } from './presets'
+import { pageUrl, tripFromQuery, tripToQuery } from './tripUrl'
 
 // The map library is most of the download, so the form doesn't wait for it.
 const RouteMap = lazy(() => import('./map/RouteMap').then((m) => ({ default: m.RouteMap })))
 
-type View = 'routes' | 'later' | 'checkpoints'
-
 const TITLE = document.title
-const TABS: { value: View; label: string }[] = [
-  { value: 'routes', label: 'Routes' },
-  { value: 'later', label: 'Leave later' },
-  { value: 'checkpoints', label: 'Checkpoints' },
-]
-const panelProps = (view: View) => ({
-  role: 'tabpanel',
-  id: `panel-${view}`,
-  'aria-labelledby': `tab-${view}`,
-})
-
 const FRESH = 10 * 60_000
 const NO_ERRORS: Record<string, string> = {}
-const BUSY = 'Busy right now. Trying again in a moment.'
-/** Only a rate limit that ends within a minute or so is worth waiting for. */
-const canWait = (count: number, error: Error) =>
-  count < 2 && error instanceof ApiError && (error.retryAfter ?? Infinity) <= 65
-const wait = (_: number, error: Error) => ((error as ApiError).retryAfter ?? 1) * 1000
-
-/** Hours from the start to a checkpoint. */
-const hoursTo = ({ checkpoints }: RouteOption, index: number) =>
-  (Date.parse(checkpoints[index].eta) - Date.parse(checkpoints[0].eta)) / 3_600_000
 
 /** The form's version of a trip, in the origin's local time without the offset. */
 const toDraft = (trip: Trip, timezone: string): Draft => ({
@@ -82,7 +65,7 @@ export default function App() {
     enabled: trip !== null,
     staleTime: FRESH,
     retry: canWait,
-    retryDelay: wait,
+    retryDelay,
   })
   const plan = planQuery.data
   // The server works out the zone from the place, so its answer beats the one in a link.
@@ -98,15 +81,13 @@ export default function App() {
     enabled: plan !== undefined,
     staleTime: FRESH,
     retry: canWait,
-    retryDelay: wait,
+    retryDelay,
   })
 
   const selected =
     plan?.routes.find((route) => route.id === routeId) ??
     plan?.routes.find((route) => route.id === plan.recommendation.route_id)
   const waiting = planQuery.isFetching && !plan
-  const longerThanMap =
-    selected !== undefined && hoursTo(selected, selected.checkpoints.length - 1) > LAST_HOUR
   const fieldErrors = planQuery.error instanceof ApiError ? planQuery.error.fields : NO_ERRORS
   const showForm = editing || !trip || Object.keys(fieldErrors).length > 0
 
@@ -134,7 +115,7 @@ export default function App() {
   }
   const go = (next: Trip | null) => {
     const query = next ? tripToQuery(next) : ''
-    if (query !== location.search) history.pushState(null, '', location.pathname + query)
+    if (query !== location.search) history.pushState(null, '', pageUrl(query))
     // Asking again gets the latest forecast. Back and Forward keep the answer they had.
     client.removeQueries({ queryKey: ['plan', query] })
     client.removeQueries({ queryKey: ['heatmap', query] })
@@ -187,7 +168,7 @@ export default function App() {
     hours.set(hoursTo(selected, index)) // stops at the map's last hour
   }
   const copyLink = async () => {
-    const url = location.origin + location.pathname + link
+    const url = pageUrl(link)
     try {
       await navigator.clipboard.writeText(url) // missing on a page without HTTPS
       setCopied(link)
@@ -264,38 +245,7 @@ export default function App() {
               onSubmit={submit}
             />
           )}
-          {showForm && (
-            <Box component="section" aria-labelledby="examples">
-              <Typography id="examples" variant="h2" sx={{ mb: 1 }}>
-                Or try an example
-              </Typography>
-              <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
-                {PRESETS.map((preset, i) => (
-                  <ButtonBase
-                    key={preset.name}
-                    onClick={() => tryExample(makeDraft(preset.trip))}
-                    sx={{
-                      display: 'block',
-                      width: '100%',
-                      textAlign: 'left',
-                      px: 1.5,
-                      py: 1.25,
-                      borderTop: i ? 1 : 0,
-                      borderColor: 'divider',
-                      '&:hover, &:focus-visible': { bgcolor: '#f0f6f7' },
-                    }}
-                  >
-                    <Typography component="span" sx={{ display: 'block', fontWeight: 600 }}>
-                      {preset.name}
-                    </Typography>
-                    <Typography component="span" variant="body2" color="text.secondary">
-                      {preset.detail}
-                    </Typography>
-                  </ButtonBase>
-                ))}
-              </Box>
-            </Box>
-          )}
+          {showForm && <Examples onPick={tryExample} />}
 
           {trip && (plan || !showForm) && (
             <Box
@@ -361,7 +311,7 @@ export default function App() {
               <Typography variant="body2">
                 {planQuery.failureCount
                   ? BUSY
-                  : 'Finding three routes and the weather at each checkpoint. This takes a few seconds.'}
+                  : 'Finding three routes and the weather at each checkpoint. Long trips can take half a minute.'}
               </Typography>
               {[0, 1, 2].map((i) => (
                 <Skeleton key={i} variant="rounded" height={138} />
@@ -370,132 +320,18 @@ export default function App() {
           )}
 
           {plan && selected && (
-            <>
-              {plan.simulated && (
-                <Alert severity="warning">
-                  Simulated storm. This weather is made up, not a forecast.
-                </Alert>
-              )}
-              <Box component="section" aria-live="polite">
-                <Alert
-                  severity={plan.recommendation.depart_ok ? 'success' : 'error'}
-                  variant={plan.recommendation.depart_ok ? 'standard' : 'filled'}
-                >
-                  <AlertTitle sx={{ fontSize: '1.125rem', fontWeight: 600 }}>
-                    {plan.recommendation.headline}
-                  </AlertTitle>
-                  {plan.recommendation.reason}
-                </Alert>
-              </Box>
-
-              <Tabs
-                value={view}
-                onChange={(_, next: View) => setView(next)}
-                variant="fullWidth"
-                aria-label="Trip details"
-                sx={{
-                  position: { md: 'sticky' },
-                  top: 0,
-                  zIndex: 3,
-                  mx: -2.5,
-                  mb: -1,
-                  bgcolor: 'background.paper',
-                  borderBottom: 1,
-                  borderColor: 'divider',
-                  '& .MuiTab-root': { minWidth: 0, px: 1 },
-                }}
-              >
-                {TABS.map(({ value, label }) => (
-                  <Tab
-                    key={value}
-                    value={value}
-                    label={label}
-                    id={`tab-${value}`}
-                    aria-controls={view === value ? `panel-${value}` : undefined}
-                  />
-                ))}
-              </Tabs>
-
-              {view === 'routes' && (
-                <Box {...panelProps('routes')} sx={{ display: 'grid', gap: 1.5 }}>
-                  {[...plan.routes]
-                    .sort((a, b) => a.rank - b.rank)
-                    .map((route) => (
-                      <RouteCard
-                        key={route.id}
-                        route={route}
-                        longest={Math.max(...plan.routes.map((r) => r.distance_mi))}
-                        selected={route === selected}
-                        tag={
-                          route.rank > 1
-                            ? undefined
-                            : plan.recommendation.depart_ok
-                              ? 'Recommended'
-                              : route.miles_by_risk.no_travel > 0
-                                ? 'Least bad'
-                                : undefined
-                        }
-                        onSelect={() => selectRoute(route.id)}
-                        onPoint={(pointing) => setPointed(pointing ? route.id : null)}
-                      />
-                    ))}
-                  <Typography variant="body2" color="text.secondary">
-                    {trip!.rest
-                      ? 'Times include 30 minutes off after 8 hours of driving and 10 hours off after 11.'
-                      : 'Times are driving time only. They leave out rest breaks.'}
-                  </Typography>
-                  {plan.notices.map((notice) => (
-                    <Alert key={notice} severity="info">
-                      {notice}
-                    </Alert>
-                  ))}
-                </Box>
-              )}
-
-              {view === 'later' && (
-                <Box {...panelProps('later')}>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                    {plan.departures.length > 1
-                      ? 'The best route for each departure over the next day. Pick one to plan it.'
-                      : "The forecast doesn't reach far enough to compare later departures."}
-                  </Typography>
-                  <Departures
-                    departures={plan.departures}
-                    timezone={plan.origin_timezone}
-                    onPick={(departure) =>
-                      go({
-                        ...trip!,
-                        depart: departure.depart,
-                        // Leaving later should dodge the storm, not bring it along.
-                        stormFrom: plan.simulated
-                          ? (trip!.stormFrom ?? plan.departures[0].depart)
-                          : undefined,
-                      })
-                    }
-                  />
-                </Box>
-              )}
-
-              {view === 'checkpoints' && (
-                <Box {...panelProps('checkpoints')} sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                    Every stop on route {selected.id}. Pick one to see it on the map at the time the
-                    truck gets there{longerThanMap && ', up to 48 hours in'}.
-                  </Typography>
-                  <CheckpointTable
-                    route={selected}
-                    checkpoint={checkpoint}
-                    onSelect={selectCheckpoint}
-                  />
-                </Box>
-              )}
-
-              <Typography variant="caption" color="text.secondary">
-                Routes from {plan.routing_provider}, for a gross weight of{' '}
-                {wholeNumber(plan.gross_lb)} lb (your load plus a 35,000 lb truck).{' '}
-                {!plan.simulated && 'Weather from Open-Meteo.com, CC BY 4.0.'}
-              </Typography>
-            </>
+            <Results
+              trip={trip!}
+              plan={plan}
+              selected={selected}
+              checkpoint={checkpoint}
+              view={view}
+              onView={setView}
+              onSelectRoute={selectRoute}
+              onSelectCheckpoint={selectCheckpoint}
+              onPoint={setPointed}
+              onOpen={go}
+            />
           )}
         </Box>
       </Box>
