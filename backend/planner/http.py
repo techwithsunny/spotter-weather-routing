@@ -28,7 +28,8 @@ def _send(method: str, url: str, **kwargs: Any) -> httpx.Response:
             body += chunk
             if time_left() < 0 or len(body) > MAX_BYTES:
                 raise httpx.ReadTimeout("The answer is too slow or too big")
-        headers = [(k, v) for k, v in response.headers.items() if k != "content-encoding"]
+        # The body is already unpacked. Raw, because a header can hold more than ASCII.
+        headers = [(k, v) for k, v in response.headers.raw if k.lower() != b"content-encoding"]
         return httpx.Response(response.status_code, headers=headers, content=bytes(body))
 
 

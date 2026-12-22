@@ -115,6 +115,7 @@ def spend_weather(places: int) -> None:
             *((limit, None) for limit in WEATHER_LIMITS),
             *((limit, asking) for limit in WEATHER_SHARE),
         ]
+        refusals: list[tuple[int, bool]] = []  # (seconds to wait, whether it's everyone's limit)
         for (window, most), only in checks:
             used = [
                 (when, count)
@@ -127,13 +128,16 @@ def spend_weather(places: int) -> None:
                 freed = accumulate(count for _, count in used)
                 last = next((i for i, total in enumerate(freed) if total >= too_many), -1)
                 wait = math.floor(used[last][0] + window - now) + 1 if used else 60
-                raise PlannerError(
-                    "rate_limited",
-                    "The free weather limit is used up for the moment."
-                    if only is None
-                    else "You've looked up a lot of weather. Try again later, "
-                    "or use the simulated storm, which has no limit.",
-                    status=503 if only is None else 429,
-                    retry_after=wait,
-                )
+                refusals.append((wait, only is None))
+        if refusals:
+            wait, everyones = max(refusals)
+            raise PlannerError(
+                "rate_limited",
+                "The free weather limit is used up for the moment."
+                if everyones
+                else "You've looked up a lot of weather. Try again later, "
+                "or use the simulated storm, which has no limit.",
+                status=503 if everyones else 429,
+                retry_after=wait,
+            )
         _spent.append((now, asking, places))

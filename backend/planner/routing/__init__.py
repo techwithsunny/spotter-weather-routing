@@ -162,6 +162,8 @@ def _ask(
     """One call to a provider, spaced out so that concurrent trips share its rate limit."""
     with _turn:
         turn = max(_next_call.get(provider.name, -math.inf), time.monotonic())
+        if turn - time.monotonic() > time_left():
+            raise PlannerError("busy", f"{provider.name} has a queue.", 503, retry_after=10)
         _next_call[provider.name] = turn + provider.pause_s
     time.sleep(max(0.0, turn - time.monotonic()))
     try:

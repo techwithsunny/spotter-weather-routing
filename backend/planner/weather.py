@@ -120,11 +120,12 @@ def _fetch_batch(
 ) -> dict[LatLon, Series]:
     # An identical request may have finished between the first look and now.
     cached = cache.get_many([keys[cell] for cell in batch])
-    if len(cached) == len(batch):
-        return {cell: cached[keys[cell]] for cell in batch}
-    fetched = dict(zip(batch, _fetch(batch, first, last), strict=True))
-    cache.set_many({keys[cell]: series for cell, series in fetched.items()}, CACHE_SECONDS)
-    return fetched
+    found = {cell: cached[keys[cell]] for cell in batch if keys[cell] in cached}
+    if missing := [cell for cell in batch if cell not in found]:
+        fetched = dict(zip(missing, _fetch(missing, first, last), strict=True))
+        cache.set_many({keys[cell]: series for cell, series in fetched.items()}, CACHE_SECONDS)
+        found |= fetched
+    return found
 
 
 def _fetch(cells: list[LatLon], first: int, last: int) -> list[Series]:

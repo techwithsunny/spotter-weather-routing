@@ -60,6 +60,15 @@ def test_the_wait_is_long_enough_for_the_whole_lookup(clock):
     spend_weather(200)
 
 
+def test_the_wait_covers_every_limit_that_is_used_up(clock):
+    for visitor in "abcdefghij":
+        with trip_slot(visitor):
+            spend_weather(480)
+        clock[0] += 61
+    spend_weather(90)  # now both the minute and the hour are nearly full
+    assert refused(spend_weather, 500).retry_after > 2000
+
+
 def test_nothing_is_counted_when_no_request_is_sent(clock):
     with trip_slot("a"):
         clock[0] += limits.TRIP_SECONDS
@@ -86,7 +95,9 @@ def test_a_slow_trickle_is_given_up_on(clock, monkeypatch):
 def test_a_real_answer_is_read_whole(monkeypatch):
     def reply(request):
         body = gzip.compress(b'{"a": 1}')
-        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=body)
+        return httpx.Response(
+            200, headers={"Content-Encoding": "gzip", "X-Note": "é".encode()}, content=body
+        )
 
     monkeypatch.setattr(http, "client", httpx.Client(transport=httpx.MockTransport(reply)))
     monkeypatch.setattr(http, "_send", REAL_SEND)

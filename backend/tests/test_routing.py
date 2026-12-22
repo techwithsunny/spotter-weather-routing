@@ -257,3 +257,12 @@ def test_a_trip_running_out_of_time_keeps_the_routes_it_has(provider, monkeypatc
     monkeypatch.setattr(routing, "time_left", lambda: 0.5)
     assert len(find_routes((40, -100), (40, -97), 60_000, 0).routes) == 1
     assert asked == [None]
+
+
+def test_a_call_that_cannot_start_in_time_isnt_waited_for(monkeypatch):
+    slow = Provider("Slow", lambda *_: [STRAIGHT, NORTH, SOUTH], True, 9999, 100)
+    quick = Provider("Quick", lambda *_: [STRAIGHT, NORTH, SOUTH], True, 9999, 0)
+    monkeypatch.setattr(routing, "_providers", lambda miles: [slow, quick])
+    monkeypatch.setattr(routing, "time_left", lambda: 20.0)
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Slow"
+    assert find_routes((41, -100), (41, -97), 60_000, 0).provider == "Quick"
