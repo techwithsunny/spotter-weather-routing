@@ -14,7 +14,7 @@ from . import geocoding, service
 from .errors import PlannerError
 from .limits import trip_slot
 from .serializers import TripSerializer
-from .throttles import TripThrottle
+from .throttles import TripThrottle, VisitorThrottle
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +27,8 @@ def health(request: Request) -> Response:
 @api_view(["GET"])
 def geocode(request: Request) -> Response:
     query = request.query_params.get("q", "").strip()[:120]
-    return Response({"places": geocoding.search(query) if len(query) >= 3 else []})
+    who = VisitorThrottle().get_ident(request)
+    return Response({"places": geocoding.search(query, who) if len(query) >= 3 else []})
 
 
 @api_view(["GET"])

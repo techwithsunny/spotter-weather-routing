@@ -5,8 +5,8 @@ from rest_framework.request import Request
 class NotFromAnotherSite(BasePermission):
     """Stops other websites from spending the shared limits through their visitors' browsers.
 
-    Browsers always send this header and pages can't change it. Scripts can leave it out, so the
-    rate limits still have to do the rest.
+    Over HTTPS or on localhost, browsers always send this header and pages can't change it. Scripts
+    can leave it out, so the rate limits still have to do the rest.
     """
 
     message = "This API only answers its own page."

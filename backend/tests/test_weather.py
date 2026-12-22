@@ -1,4 +1,5 @@
 import json
+import math
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -49,6 +50,31 @@ def test_parses_a_real_answer():
     assert len(series.wind) == len(series.rain) == 4
 
 
+@pytest.mark.parametrize(
+    "result",
+    [
+        {},
+        None,
+        lambda: fake_result(wind_speed_10m=float("nan")),
+        lambda: fake_result(wind_speed_10m=False),
+        lambda: fake_result(rain=1e308, showers=1e308),
+        lambda: fake_result(rain="wet"),
+        lambda: {**fake_result(), "hourly": {**fake_result()["hourly"], "time": [None]}},
+        lambda: {**fake_result(), "hourly": {**fake_result()["hourly"], "time": []}},
+        lambda: {**fake_result(), "hourly": {**fake_result()["hourly"], "time": [math.inf]}},
+        lambda: with_hours(START, START + 2 * 3600),
+        lambda: {**fake_result(), "hourly": {**fake_result()["hourly"], "snowfall": []}},
+    ],
+)
+def test_an_unreadable_forecast_is_a_clean_error_and_isnt_kept(monkeypatch, result):
+    answers = [[result() if callable(result) else result], [fake_result()]]
+    monkeypatch.setattr(weather, "fetch_json", lambda *_, **__: answers.pop(0))
+    now = datetime.now(UTC).timestamp()
+    with pytest.raises(PlannerError, match="unreadable"):
+        load_forecast([(40, -100)], now, now, 5)
+    assert load_forecast([(40, -100)], now, now, 5)
+
+
 def fake_result(**hourly):
     columns = {"wind_speed_10m": 5.0, "wind_gusts_10m": 9.0, "rain": 0.0, "showers": 0.0}
     columns |= {"snowfall": 0.0} | hourly
@@ -56,6 +82,12 @@ def fake_result(**hourly):
         "hourly_units": dict(weather.VARIABLES),
         "hourly": {"time": [START]} | {name: [value] for name, value in columns.items()},
     }
+
+
+def with_hours(*times):
+    result = fake_result()
+    columns = {name: values * len(times) for name, values in result["hourly"].items()}
+    return result | {"hourly": columns | {"time": list(times)}}
 
 
 def test_rain_includes_showers():
