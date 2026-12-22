@@ -23,11 +23,14 @@ HOUR, DAY = 3600.0, 86400.0
 # Open-Meteo's free plan allows 600 places a minute, 5,000 an hour and 10,000 a day.
 WEATHER_LIMITS = ((60.0, 580), (HOUR, 4_900), (DAY, 9_800))
 WEATHER_SHARE = ((HOUR, 3_000), (DAY, 6_000))  # the most one visitor can use
+TOMTOM_A_DAY = 640  # its free plan allows 20,000 route requests a month
+TOMTOM_SHARE = 200  # the most one visitor can use, about 60 new trips
 
 _guard = threading.Lock()
 _running: Counter[str] = Counter()
 _shared: dict[str, Future] = {}
 _spent: deque[tuple[float, str, int]] = deque()  # (when, visitor, places)
+_tomtom: deque[tuple[float, str]] = deque()  # (when, visitor)
 _visitor: ContextVar[str] = ContextVar("visitor", default="")
 _deadline: ContextVar[float] = ContextVar("deadline", default=math.inf)
 
@@ -36,6 +39,7 @@ def reset() -> None:
     """Forget every count. For tests."""
     _running.clear()
     _spent.clear()
+    _tomtom.clear()
 
 
 def _busy() -> PlannerError:
@@ -141,3 +145,24 @@ def spend_weather(places: int) -> None:
                 retry_after=wait,
             )
         _spent.append((now, asking, places))
+
+
+def _tomtom_room() -> bool:
+    while _tomtom and _tomtom[0][0] <= time.monotonic() - DAY:
+        _tomtom.popleft()
+    mine = sum(who == visitor() for _, who in _tomtom)
+    return len(_tomtom) < TOMTOM_A_DAY and mine < TOMTOM_SHARE
+
+
+def tomtom_room() -> bool:
+    """Whether this visitor may still use TomTom today."""
+    with _guard:
+        return _tomtom_room()
+
+
+def spend_tomtom() -> None:
+    """Count one TomTom call. A refusal sends the trip to the next routing engine."""
+    with _guard:
+        if not _tomtom_room():
+            raise PlannerError("rate_limited", "TomTom's daily limit is used up.", 503)
+        _tomtom.append((time.monotonic(), visitor()))

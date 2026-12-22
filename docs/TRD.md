@@ -57,7 +57,7 @@ Errors share one shape. [ERROR-HANDLING.md](../ERROR-HANDLING.md) lists the code
 
 | Service | Used for | Key | Limit that matters | Cached |
 |---|---|---|---|---|
-| TomTom | Routes, first choice | Yes, optional | 20,000 route requests a month on the free plan | 1 hour |
+| TomTom | Routes, first choice | Yes, optional | 20,000 route requests a month on the free plan. Each server process stops at 640 a day | 1 hour, by quarter hour of departure |
 | Valhalla (FOSSGIS) | Truck routes | No | 1,500 km between the ends. Calls are spaced 1 second apart | 1 hour |
 | OSRM (public demo) | Longer trips, car profile | No | Calls are spaced 1 second apart | 1 hour |
 | Open-Meteo | Forecasts | Optional | Each location counts as a call: 600 a minute, 5,000 an hour, 10,000 a day | 30 minutes |

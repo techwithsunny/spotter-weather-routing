@@ -6,6 +6,7 @@ from django.conf import settings
 
 from ..geo import METERS_PER_MILE, LatLon, Route, cumulative_miles, interpolate
 from ..http import fetch_json
+from ..limits import spend_tomtom
 from .roads import longest_roads
 
 URL = "https://api.tomtom.com/routing/1/calculateRoute/"
@@ -30,7 +31,7 @@ def fetch(
     if depart > datetime.now(UTC).timestamp() + 60:
         params["departAt"] = datetime.fromtimestamp(depart, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     path = ":".join(f"{lat:.5f},{lon:.5f}" for lat, lon in stops)
-    payload = fetch_json("TomTom", "GET", f"{URL}{path}/json", params=params)
+    payload = fetch_json("TomTom", "GET", f"{URL}{path}/json", spend_tomtom, params=params)
     return [parse_route(route) for route in payload["routes"]]
 
 

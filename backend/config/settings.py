@@ -22,9 +22,13 @@ OPEN_METEO_API_KEY = os.environ.get("OPEN_METEO_API_KEY", "")
 INSTALLED_APPS = ["rest_framework", "planner"]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.middleware.gzip.GZipMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
+# The API only sends JSON, so a browser that opens it as a page may load nothing.
+SECURE_CSP = {"default-src": ["'none'"], "frame-ancestors": ["'none'"]}
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 APPEND_SLASH = False

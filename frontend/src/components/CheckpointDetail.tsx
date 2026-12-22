@@ -1,4 +1,7 @@
+import ChevronLeft from '@mui/icons-material/ChevronLeft'
+import ChevronRight from '@mui/icons-material/ChevronRight'
 import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import type { Checkpoint } from '../api'
 import { dayTime } from '../format'
@@ -7,7 +10,13 @@ import { RiskBadge } from './RiskBadge'
 const reading = (value: number | null, unit: string) =>
   value === null ? 'No forecast' : `${value} ${unit}`
 
-export function CheckpointDetail({ point }: { point: Checkpoint }) {
+interface Props {
+  point: Checkpoint
+  onPrevious?: () => void
+  onNext?: () => void
+}
+
+export function CheckpointDetail({ point, onPrevious, onNext }: Props) {
   const rows = [
     ['Arrive', dayTime(point.eta, point.timezone)],
     [
@@ -19,7 +28,7 @@ export function CheckpointDetail({ point }: { point: Checkpoint }) {
     ['Snow', reading(point.snow_in_hr, 'in/hr')],
   ]
   return (
-    <Box sx={{ minWidth: 220, color: 'text.primary' }}>
+    <Box aria-live="polite" sx={{ minWidth: 220, color: 'text.primary' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 3, mb: 1 }}>
         <Typography variant="h3" component="p">
           Mile {Math.round(point.mile)}
@@ -41,6 +50,27 @@ export function CheckpointDetail({ point }: { point: Checkpoint }) {
       <Typography variant="body2" sx={{ mt: 1 }}>
         {point.reason}.
       </Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1, mx: -0.75 }}>
+        {/* aria-disabled, because a disabled button would drop the keyboard's focus */}
+        <Button
+          size="small"
+          startIcon={<ChevronLeft />}
+          aria-disabled={!onPrevious}
+          onClick={onPrevious}
+          sx={{ '&[aria-disabled=true]': { opacity: 0.4, cursor: 'default' } }}
+        >
+          Previous
+        </Button>
+        <Button
+          size="small"
+          endIcon={<ChevronRight />}
+          aria-disabled={!onNext}
+          onClick={onNext}
+          sx={{ '&[aria-disabled=true]': { opacity: 0.4, cursor: 'default' } }}
+        >
+          Next
+        </Button>
+      </Box>
     </Box>
   )
 }

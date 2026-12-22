@@ -13,13 +13,18 @@ interface Props {
   selected: boolean
   tag?: string
   onSelect: () => void
+  onPoint: (pointing: boolean) => void
 }
 
-export function RouteCard({ route, longest, selected, tag, onSelect }: Props) {
+export function RouteCard({ route, longest, selected, tag, onSelect, onPoint }: Props) {
   const tiers = WORST_FIRST.filter((risk) => route.miles_by_risk[risk] > 0)
   return (
     <ButtonBase
       onClick={onSelect}
+      onMouseEnter={() => onPoint(true)}
+      onMouseLeave={() => onPoint(false)}
+      onFocus={() => onPoint(true)}
+      onBlur={() => onPoint(false)}
       aria-pressed={selected}
       sx={{
         display: 'block',

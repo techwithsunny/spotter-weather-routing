@@ -8,7 +8,7 @@ import pytest
 
 from planner import http, limits
 from planner.errors import PlannerError
-from planner.limits import once, spend_weather, trip_slot
+from planner.limits import once, spend_tomtom, spend_weather, trip_slot
 
 REAL_SEND = http._send  # before the tests' guard replaces it
 
@@ -67,6 +67,27 @@ def test_the_wait_covers_every_limit_that_is_used_up(clock):
         clock[0] += 61
     spend_weather(90)  # now both the minute and the hour are nearly full
     assert refused(spend_weather, 500).retry_after > 2000
+
+
+def test_tomtom_calls_stop_before_the_free_plan_does(clock):
+    # The counts may never add up to more than the plan's 20,000 in a 31-day month.
+    assert limits.TOMTOM_A_DAY * 31 <= 20_000
+    for visitor in "abcd":
+        with trip_slot(visitor):
+            for _ in range(160):
+                spend_tomtom()
+    assert refused(spend_tomtom).code == "rate_limited"
+    clock[0] += limits.DAY
+    spend_tomtom()
+
+
+def test_one_visitor_cannot_use_every_tomtom_call(clock):
+    with trip_slot("a"):
+        for _ in range(limits.TOMTOM_SHARE):
+            spend_tomtom()
+        assert refused(spend_tomtom).code == "rate_limited"
+    with trip_slot("b"):
+        spend_tomtom()
 
 
 def test_nothing_is_counted_when_no_request_is_sent(clock):
