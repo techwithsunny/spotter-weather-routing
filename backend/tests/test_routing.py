@@ -3,7 +3,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import pytest
-from django.core.cache import cache
+from django.core.cache import caches
 
 from planner import routing
 from planner.errors import PlannerError
@@ -45,7 +45,7 @@ def provider(monkeypatch):
     """Install a fake provider that returns the given answers in order."""
 
     def install(*answers, name="Fake"):
-        cache.clear()
+        caches["routes"].clear()
         queue = list(answers)
         asked = []
 
@@ -113,7 +113,11 @@ def test_an_unreadable_answer_falls_through_to_the_next_provider(monkeypatch):
     chain = [Provider("Broken", broken, True, 9999, 0)]
     chain.append(Provider("Backup", lambda *_: [STRAIGHT, NORTH, SOUTH], False, 9999, 0))
     monkeypatch.setattr(routing, "_providers", lambda miles: chain)
+    monkeypatch.setattr(routing, "RETRY_SECONDS", 0)
     assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Backup"
+    # The backup's answer isn't kept once the first provider is back.
+    chain[0] = Provider("Mended", lambda *_: [STRAIGHT, NORTH, SOUTH], True, 9999, 0)
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Mended"
 
 
 def test_detour_limit_holds_when_a_faster_route_turns_up_later(provider):
@@ -246,3 +250,10 @@ def test_valhalla_weight_is_rounded_up(monkeypatch):
     with pytest.raises((IndexError, ValueError, KeyError)):
         valhalla.fetch((40, -100), None, (40, -97), 79_400, 0)
     assert sent["costing_options"]["truck"]["weight"] == 36.1  # 36.015 tonnes
+
+
+def test_a_trip_running_out_of_time_keeps_the_routes_it_has(provider, monkeypatch):
+    asked = provider([STRAIGHT], [NORTH], [SOUTH])
+    monkeypatch.setattr(routing, "time_left", lambda: 0.5)
+    assert len(find_routes((40, -100), (40, -97), 60_000, 0).routes) == 1
+    assert asked == [None]

@@ -1,21 +1,23 @@
 import json
 import logging
+import re
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from django.test import Client
 
-from planner import http, routing, weather
+from planner import http, limits, routing, weather
 from planner.routing import Provider
 from tests.helpers import straight_route
 
 CHICAGO, DENVER = "41.8781,-87.6298", "39.7392,-104.9903"
 
 
-def local_time(hours_ahead, offset):
-    """A departure as the form sends it: local, with no offset."""
-    moment = datetime.now(UTC) + timedelta(hours=hours_ahead + offset)
+def local_time(hours_ahead):
+    """A departure as the form sends it: Denver's time, with no offset."""
+    moment = datetime.now(ZoneInfo("America/Denver")) + timedelta(hours=hours_ahead)
     return moment.strftime("%Y-%m-%dT%H:%M")
 
 
@@ -23,7 +25,7 @@ def trip(**changes):
     return {
         "origin": DENVER,
         "destination": CHICAGO,
-        "depart": local_time(3, -7),
+        "depart": local_time(3),
         "load_lb": 20000,
         "interval_mi": 50,
     } | changes
@@ -36,9 +38,12 @@ def get(path, **params):
 
 @pytest.fixture
 def upstream(monkeypatch):
-    """Three fixed routes, and weather that's calm except where `storm(lat, lon, hour)` says."""
+    """Three fixed routes, and weather that's calm except where `storm(lat, lon, hours)` says.
 
-    def install(storm=lambda lat, lon, index: {}):
+    `hours` counts from now.
+    """
+
+    def install(storm=lambda lat, lon, hours: {}):
         north = [(40 + n / 60, -104.99 + n / 20) for n in range(101)]
         south = [(40 - n / 60, -104.99 + n / 20) for n in range(101)]
         middle = [(40, -104.99 + n / 20) for n in range(101)]
@@ -53,9 +58,10 @@ def upstream(monkeypatch):
 
         def fetch(cells, first, last):
             count = (last - first) // 3600 + 1
+            first_hour = (first - datetime.now(UTC).timestamp()) / 3600
             series = []
             for lat, lon in cells:
-                rows = [storm(lat, lon, i) for i in range(count)]
+                rows = [storm(lat, lon, first_hour + i) for i in range(count)]
                 series.append(
                     weather.Series(
                         first,
@@ -73,7 +79,7 @@ def upstream(monkeypatch):
 
 
 def test_plan_recommends_the_route_that_avoids_the_storm(upstream):
-    upstream(lambda lat, lon, i: {"wind": 47.0} if 39.9 < lat < 40.1 and lon > -102 else {})
+    upstream(lambda lat, lon, hours: {"wind": 47.0} if 39.9 < lat < 40.1 and lon > -102 else {})
     status, body = get("plan", **trip(load_lb=30001, interval_mi=10))
     assert status == 200
     routes = {route["id"]: route for route in body["routes"]}
@@ -89,7 +95,7 @@ def test_plan_recommends_the_route_that_avoids_the_storm(upstream):
 
 def test_departure_is_the_origins_local_time_and_etas_are_local_to_each_place(upstream):
     upstream()
-    depart = local_time(3, -7)
+    depart = local_time(3)
     _, body = get("plan", **trip(depart=depart))
     first, last = (body["routes"][0]["checkpoints"][i] for i in (0, -1))
     assert body["origin_timezone"] == first["timezone"] == "America/Denver"
@@ -105,14 +111,12 @@ def test_a_departure_with_an_offset_means_that_exact_moment(upstream):
     _, body = get("plan", **trip(depart=later["depart"]))
     assert body["routes"][0]["checkpoints"][0]["eta"] == later["depart"]
     # Not read as local time, which would ignore the offset.
-    _, shifted = get("plan", **trip(depart=later["depart"].replace("-07:00", "-08:00")))
+    _, shifted = get("plan", **trip(depart=re.sub(r"-\d\d:00$", "-09:00", later["depart"])))
     assert shifted["routes"][0]["checkpoints"][0]["eta"] != later["depart"]
 
 
 def test_later_departures_show_when_the_storm_clears(upstream):
-    clears = int(datetime.now(UTC).timestamp() // 86400) * 86400
-    now_hour = int((datetime.now(UTC).timestamp() - clears) // 3600)
-    upstream(lambda lat, lon, i: {"wind": 60.0} if i < now_hour + 12 else {})
+    upstream(lambda lat, lon, hours: {"wind": 60.0} if hours < 12 else {})
     _, body = get("plan", **trip())
     assert body["recommendation"]["headline"] == "Don't depart at this time"
     later = body["departures"]
@@ -135,7 +139,7 @@ def test_picking_a_later_departure_keeps_the_simulated_storm_where_it_was(upstre
 
 def test_later_departures_stop_at_the_last_one_the_form_accepts(upstream):
     upstream()
-    _, body = get("plan", **trip(depart=local_time(24 * 9 + 20, -7)))
+    _, body = get("plan", **trip(depart=local_time(24 * 9 + 20)))
     assert [option["hours_later"] for option in body["departures"]] == [0, 3]
 
 
@@ -150,7 +154,7 @@ def test_rest_breaks_are_opt_in(upstream):
 
 
 def test_heatmap_agrees_with_the_same_rules_and_covers_48_hours(upstream):
-    upstream(lambda lat, lon, i: {"wind": 47.0})
+    upstream(lambda lat, lon, hours: {"wind": 47.0})
     status, body = get("heatmap", **trip(load_lb=30001))
     assert status == 200
     count = len(body["grid"]["cells"])
@@ -164,7 +168,7 @@ def test_heatmap_agrees_with_the_same_rules_and_covers_48_hours(upstream):
 
 
 def test_missing_weather_is_reported_as_unknown(upstream):
-    upstream(lambda lat, lon, i: {"rain": None})
+    upstream(lambda lat, lon, hours: {"rain": None})
     _, body = get("plan", **trip())
     route = body["routes"][0]
     assert {point["risk"] for point in route["checkpoints"]} == {"unknown"}
@@ -180,7 +184,7 @@ def test_simulated_storm_shows_every_tier_and_is_labelled(upstream):
     )
     assert body["simulated"] is True
     tiers = {p["risk"] for route in body["routes"] for p in route["checkpoints"]}
-    assert {"low", "no_travel"} <= tiers
+    assert tiers == {"low", "moderate", "high", "severe", "no_travel"}
     assert any(p["load_rule"] for route in body["routes"] for p in route["checkpoints"])
 
 
@@ -193,11 +197,15 @@ def test_simulated_storm_shows_every_tier_and_is_labelled(upstream):
         ({"destination": DENVER}, "destination"),
         ({"depart": "tomorrow"}, "depart"),
         ({"depart": "2020-01-01T08:00"}, "depart"),
-        ({"depart": local_time(24 * 11, -7)}, "depart"),
+        ({"depart": local_time(24 * 11)}, "depart"),
         ({"load_lb": -1}, "load_lb"),
         ({"load_lb": 60001}, "load_lb"),
         ({"load_lb": "nan"}, "load_lb"),
         ({"interval_mi": 30}, "interval_mi"),
+        ({"depart": "0001-01-01T00:00:00+14:00"}, "depart"),
+        ({"depart": "9999-12-31T23:59:59-14:00"}, "depart"),
+        ({"storm_from": "9999-12-31T23:59:59Z"}, "storm_from"),
+        ({"storm_from": "0001-01-01T00:00:00Z"}, "storm_from"),
     ],
 )
 def test_bad_input_names_the_field(changes, field):
@@ -216,7 +224,7 @@ def answer(monkeypatch, *responses):
             raise found
         return found
 
-    monkeypatch.setattr(http.client, "request", request)
+    monkeypatch.setattr(http, "_send", request)
 
 
 def test_rate_limit_says_when_to_retry(monkeypatch):
@@ -253,7 +261,7 @@ def test_upstream_down_is_a_clean_error(monkeypatch):
 
 def test_too_many_trips_are_throttled(upstream, monkeypatch):
     upstream()
-    monkeypatch.setattr("planner.views.TripThrottle.THROTTLE_RATES", {"trip": "2/min"})
+    monkeypatch.setattr("planner.throttles.TripThrottle.THROTTLE_RATES", {"trip": "2/min"})
     assert [get("plan", **trip())[0] for _ in range(3)] == [200, 200, 429]
     _, body = get("plan", **trip())
     assert body["error"]["code"] == "throttled"
@@ -282,3 +290,54 @@ def test_unexpected_errors_dont_leak_details(monkeypatch):
     status, body = get("geocode", q="denver")
     assert status == 500
     assert "internal detail" not in json.dumps(body)
+
+
+def test_notices_say_what_the_plan_could_not_do(upstream, monkeypatch):
+    upstream()
+    assert get("plan", **trip())[1]["notices"] == []
+
+    routes = [straight_route(100, mph=25)]
+    car = Provider("Car", lambda *_: routes, False, 9999, 0)
+    monkeypatch.setattr(routing, "_providers", lambda miles: [car])
+    monkeypatch.setattr("planner.service.MAX_WEATHER_POINTS", 5)
+    heavy = trip(load_lb=50000, interval_mi=10, destination="40,-100")
+    notices = " ".join(get("plan", **heavy)[1]["notices"])
+    assert "Only one distinct route was found" in notices
+    assert "car profile" in notices
+    assert "gross weight is 85,000 lb" in notices
+    assert "degree grid" in notices
+
+
+def test_thousands_of_parameters_are_a_bad_request():
+    response = Client().get("/api/health?" + "a&" * 1100)
+    assert (response.status_code, response.json()["error"]["code"]) == (400, "request")
+
+
+def test_addresses_in_one_ipv6_network_count_as_one_visitor(monkeypatch):
+    monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "2/min"})
+    codes = [
+        Client().get("/api/health", headers={"X-Forwarded-For": address}).status_code
+        for address in (
+            *("2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8:0:1::1"),
+            *("::ffff:192.0.2.1", "::ffff:192.0.2.2", "::ffff:192.0.2.3"),  # IPv4 in disguise
+        )
+    ]
+    assert codes == [200, 200, 429, 200, 200, 200, 200]
+
+
+def test_a_busy_server_refuses_trips_but_still_answers_the_rest(upstream, monkeypatch):
+    upstream()
+    monkeypatch.setattr(limits, "TRIPS_AT_ONCE", 0)
+    status, body = get("plan", **trip())
+    assert (status, body["error"]["code"], body["error"]["retry_after"]) == (503, "busy", 5)
+    assert get("health")[0] == 200
+
+
+@pytest.mark.parametrize("path", ["plan", "heatmap", "geocode"])
+def test_another_website_cannot_spend_the_limits_through_a_browser(path):
+    # The test's network would raise AssertionError if anything were called.
+    response = Client().get(
+        f"/api/{path}", trip(q="denver"), headers={"Sec-Fetch-Site": "cross-site"}
+    )
+    assert response.status_code == 403
+    assert "own page" in response.json()["error"]["message"]
