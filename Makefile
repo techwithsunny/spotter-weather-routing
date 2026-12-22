@@ -1,7 +1,7 @@
 .PHONY: setup dev api web check check-api check-web
 
 setup:
-	cd backend && uv sync
+	cd backend && uv sync --locked
 	cd frontend && npm ci
 
 # Both servers. Ctrl+C stops them.
