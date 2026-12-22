@@ -341,3 +341,11 @@ def test_another_website_cannot_spend_the_limits_through_a_browser(path):
     )
     assert response.status_code == 403
     assert "own page" in response.json()["error"]["message"]
+
+
+def test_answers_carry_security_headers():
+    headers = Client().get("/api/health").headers
+    assert headers["X-Frame-Options"] == "DENY"
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert "default-src 'none'" in headers["Content-Security-Policy"]
+    assert "Set-Cookie" not in headers

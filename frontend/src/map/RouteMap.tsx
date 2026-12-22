@@ -18,7 +18,7 @@ import { CheckpointDetail } from '../components/CheckpointDetail'
 import type { HourStore } from '../hourStore'
 import { labelPosition, mileAtHour, positionAtMile } from './geometry'
 import { HeatRenderer } from './heatRenderer'
-import { addHeat, addTripLayers, removeHeat, setTripData, showSelected } from './layers'
+import { addHeat, addTripLayers, removeHeat, setTripData, showPointed, showSelected } from './layers'
 import './map.css'
 
 setWorkerUrl(workerUrl) // Vite moves the file, so MapLibre can't find it on its own
@@ -33,13 +33,14 @@ interface Props {
   layer: LayerName | null
   hours: HourStore
   selected?: RouteOption
+  pointed: string | null
   checkpoint: number | null
   onSelectRoute: (id: string) => void
   onSelectCheckpoint: (index: number | null) => void
 }
 
 export function RouteMap(props: Props) {
-  const { plan, heatmap, layer, hours, selected, checkpoint } = props
+  const { plan, heatmap, layer, hours, selected, pointed, checkpoint } = props
   const container = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibreMap | null>(null)
   const [canDraw] = useState(() => Boolean(document.createElement('canvas').getContext('webgl2')))
@@ -89,11 +90,17 @@ export function RouteMap(props: Props) {
         : []
       if (near.length) {
         // Zoomed out, checkpoints sit closer together than a fingertip. Take the nearest.
+        const { id, checkpoints } = handlers.current.selected ?? { checkpoints: [] }
         const away = (index: number) => {
-          const { lon, lat } = handlers.current.selected!.checkpoints[index]
+          const { lon, lat } = checkpoints[index]
           return instance.project([lon, lat]).dist(event.point)
         }
-        const indexes = near.map((point) => point.properties.index as number)
+        // The map can still show the last route for a moment after another one is picked.
+        const indexes = near
+          .filter((point) => point.properties.route === id)
+          .map((point) => point.properties.index as number)
+          .filter((index) => index < checkpoints.length)
+        if (!indexes.length) return
         return handlers.current.onSelectCheckpoint(
           indexes.reduce((best, index) => (away(index) < away(best) ? index : best)),
         )
@@ -131,6 +138,10 @@ export function RouteMap(props: Props) {
   useEffect(() => {
     if (map && selected) showSelected(map, selected.id)
   }, [map, selected])
+
+  useEffect(() => {
+    if (map) showPointed(map, pointed)
+  }, [map, pointed])
 
   // Route letters. Real buttons, so they work from the keyboard.
   const letters = useRef<HTMLButtonElement[]>([])
@@ -202,42 +213,59 @@ export function RouteMap(props: Props) {
   }, [map, selected, hours])
 
   const point = checkpoint === null ? undefined : selected?.checkpoints[checkpoint]
+  const isOpen = Boolean(point)
+  const popup = useRef<Popup | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
+
+  // One popup for as long as any checkpoint is open, so stepping through them keeps the focus in it.
   useEffect(() => {
-    if (!map || !point) return
-    const opener = document.activeElement as HTMLElement | null
-    const popup = new Popup({
-      offset: 14,
+    if (!map || !isOpen) return
+    const shown = new Popup({
+      offset: 24, // clear of the truck, which stops at the same place
       maxWidth: '300px',
       closeOnClick: false,
       focusAfterOpen: false, // moving the focus would make a phone's page jump
-    })
-      .setLngLat([point.lon, point.lat])
-      .setDOMContent(popupBody)
-      .addTo(map)
+    }).setDOMContent(popupBody)
+    popup.current = shown
     const close = () => {
       handlers.current.onSelectCheckpoint(null)
-      opener?.focus({ preventScroll: true })
+      opener.current?.focus({ preventScroll: true })
     }
-    popup.on('close', close)
+    shown.on('close', close)
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && close()
     document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      shown.off('close', close) // removing it here isn't the user closing it
+      shown.remove()
+      popup.current = null
+    }
+  }, [map, isOpen, popupBody])
+
+  useEffect(() => {
+    if (!map || !point || !popup.current) return
+    const center: [number, number] = [point.lon, point.lat]
+    if (!popupBody.contains(document.activeElement)) {
+      opener.current = document.activeElement as HTMLElement | null
+    }
+    popup.current.setLngLat(center)
+    if (!popup.current.isOpen()) popup.current.addTo(map)
 
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const center: [number, number] = [point.lon, point.lat]
     if (map.getContainer().clientWidth < 600) {
       // On a phone the table is a long way below the map, and the popup needs the space under the
       // controls to itself.
       map.getContainer().scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' })
-      map.easeTo({ center, offset: [0, 110], animate: !still })
+      map.easeTo({ center, offset: [0, Math.min(168, map.getContainer().clientHeight * 0.36)], animate: !still })
     } else if (!map.getBounds().contains(center)) {
       map.easeTo({ center, animate: !still })
     }
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      popup.off('close', close) // removing it here isn't the user closing it
-      popup.remove()
-    }
   }, [map, point, popupBody])
+
+  const step = (by: number) => {
+    const next = (checkpoint ?? 0) + by
+    return selected?.checkpoints[next] ? () => props.onSelectCheckpoint(next) : undefined
+  }
 
   return (
     <Box sx={{ position: 'absolute', inset: 0 }}>
@@ -258,7 +286,10 @@ export function RouteMap(props: Props) {
           The map can't load right now. Trying again. The routes and the checkpoint table still work.
         </Typography>
       )}
-      {point && selected && createPortal(<CheckpointDetail point={point} />, popupBody)}
+      {point && selected && createPortal(
+        <CheckpointDetail point={point} onPrevious={step(-1)} onNext={step(1)} />,
+        popupBody,
+      )}
     </Box>
   )
 }

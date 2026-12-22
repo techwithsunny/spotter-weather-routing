@@ -17,7 +17,9 @@ made up and labelled as such. Everything else uses live forecasts.
   route has no-travel conditions.
 - A heatmap around the routes for risk, wind, rain or snow, with a 0 to 48 hour slider and a play
   button. The truck moves along the selected route with the slider.
-- "Leave later?" scores the same routes for departures up to 24 hours later.
+- "Leave later" scores the same routes for departures up to 24 hours later.
+- Picking a checkpoint moves the map, the clock and the truck to it, and you can step to the next.
+- The trip lives in the page's address, so refresh, Back and a copied link all bring it back.
 
 ## Run it
 
@@ -46,7 +48,7 @@ Browser (React, Material UI, MapLibre)
 Django REST API
    |-- routing/        TomTom, Valhalla or OSRM -> three distinct routes
    |-- checkpoints.py  a stop every N miles, with its ETA
-   |-- weather.py      Open-Meteo, one batched request, cached
+   |-- weather.py      Open-Meteo, batched requests, cached
    |-- risk.py         the rules table and the load rules
    |-- recommend.py    ranks the routes and says why
    `-- heatmap.py      48 hours of values on a grid around the routes
@@ -104,9 +106,9 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 ## Limits
 
 - Places are limited to the lower 48 states, and departures to the next 10 days.
-- Trips over 1,500 km (930 miles) are too long for the free truck router. They use a car profile
-  with speeds capped at 65 mph, and the app says so. Bridge heights and weight limits aren't checked
-  on those.
+- Without a TomTom key, trips over 1,500 km (930 miles) are too long for the free truck router. They
+  use a car profile with speeds capped at 65 mph, and the app says so. Bridge heights and weight
+  limits aren't checked on those.
 - Some trips don't have three sensible routes. The app shows what it found and says how many.
 - The routing and weather services are free public ones with shared limits. Long trips at 10 mile
   spacing read weather on a coarser grid to stay inside them, and several in a row can hit the
@@ -118,7 +120,7 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 
 ## Tests
 
-`make check` runs 175 backend tests and 12 frontend tests, along with linting, type checks and the
+`make check` runs 182 backend tests and 22 frontend tests, along with linting, type checks and the
 production build. Tests never use the network. Provider tests run on recorded answers from Valhalla,
 OSRM and Open-Meteo.
 

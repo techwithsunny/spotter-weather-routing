@@ -38,6 +38,14 @@ export const dayClock = (when: Moment, timeZone: string) =>
     new Date(when),
   )
 
+/** "12:36 PM" */
+export const clock = (when: Moment, timeZone: string) =>
+  formatter(timeZone, { hour: 'numeric', minute: '2-digit' }).format(new Date(when))
+
+/** "Tue" */
+export const weekday = (when: Moment, timeZone: string) =>
+  formatter(timeZone, { weekday: 'short' }).format(new Date(when))
+
 export const zoneName = (timeZone: string, when: Moment = Date.now()) =>
   formatter(timeZone, { timeZoneName: 'short' })
     .formatToParts(new Date(when))

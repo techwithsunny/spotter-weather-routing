@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from django.core.cache import caches
 
-from planner import routing
+from planner import limits, routing
 from planner.errors import PlannerError
 from planner.geo import Route, cumulative_miles, miles_between
 from planner.routing import (
@@ -238,6 +238,64 @@ def test_tomtom_progress_is_interpolated():
     assert route.miles == pytest.approx([0, 0.5, 2], abs=0.001)
     assert route.seconds == pytest.approx([0, 25, 100], abs=0.05)
     assert route.roads == ["I-80"]
+
+
+def test_a_used_up_tomtom_limit_sends_the_trip_to_the_next_provider(monkeypatch, settings):
+    settings.TOMTOM_API_KEY = "set"
+    monkeypatch.setattr(limits, "TOMTOM_A_DAY", 0)
+    monkeypatch.setattr(valhalla, "fetch", lambda *_: [STRAIGHT, NORTH, SOUTH])
+    # The tests' network raises AssertionError if TomTom is called.
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Valhalla"
+
+
+def test_one_visitors_used_up_share_doesnt_pick_the_router_for_others(monkeypatch, settings):
+    settings.TOMTOM_API_KEY = "set"
+    monkeypatch.setattr(limits, "TOMTOM_SHARE", 1)
+    monkeypatch.setattr(tomtom, "fetch", lambda *_: [STRAIGHT, NORTH, SOUTH])
+    monkeypatch.setattr(valhalla, "fetch", lambda *_: [STRAIGHT, NORTH, SOUTH])
+    trip = ((40, -100), (40, -97), 60_000, 0)
+    with limits.trip_slot("a"):
+        limits.spend_tomtom()
+        assert find_routes(*trip).provider == "Valhalla"
+    with limits.trip_slot("b"):
+        assert find_routes(*trip).provider == "TomTom"
+    with limits.trip_slot("a"):  # already worked out, so it costs nothing to share
+        assert find_routes(*trip).provider == "TomTom"
+
+
+def test_a_share_that_runs_out_halfway_isnt_everyones_answer(monkeypatch, settings):
+    settings.TOMTOM_API_KEY = "set"
+    monkeypatch.setattr(limits, "TOMTOM_SHARE", 1)
+
+    def two_calls(*_):
+        limits.spend_tomtom()
+        limits.spend_tomtom()
+
+    monkeypatch.setattr(tomtom, "fetch", two_calls)
+    monkeypatch.setattr(valhalla, "fetch", lambda *_: [STRAIGHT])
+    monkeypatch.setattr(osrm, "fetch", lambda *_: [STRAIGHT])
+    trip = ((40, -100), (40, -97), 60_000, 0)
+    with limits.trip_slot("a"):
+        assert find_routes(*trip).provider == "Valhalla"
+    monkeypatch.setattr(tomtom, "fetch", lambda *_: [STRAIGHT, NORTH, SOUTH])
+    with limits.trip_slot("b"):
+        assert find_routes(*trip).provider == "TomTom"
+
+
+def test_departures_in_the_same_quarter_hour_share_their_routes(monkeypatch):
+    calls = []
+
+    def fetch(*_):
+        calls.append(1)
+        return [STRAIGHT, NORTH, SOUTH]
+
+    fake = Provider("TomTom", fetch, True, 9999, 0, uses_departure=True)
+    monkeypatch.setattr(routing, "_providers", lambda miles: [fake])
+    for depart in (900, 901, 1799):
+        find_routes((40, -100), (40, -97), 60_000, depart)
+    assert len(calls) == 1
+    find_routes((40, -100), (40, -97), 60_000, 1800)
+    assert len(calls) == 2
 
 
 def test_road_names():

@@ -4,10 +4,11 @@ import TableCell from '@mui/material/TableCell'
 import TableContainer from '@mui/material/TableContainer'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
+import Typography from '@mui/material/Typography'
 import ButtonBase from '@mui/material/ButtonBase'
 import { useEffect, useRef } from 'react'
 import type { RouteOption } from '../api'
-import { dayTime } from '../format'
+import { clock, weekday, zoneName } from '../format'
 import { RiskBadge } from './RiskBadge'
 
 interface Props {
@@ -32,7 +33,7 @@ export function CheckpointTable({ route, checkpoint, onSelect }: Props) {
   return (
     <TableContainer
       ref={box}
-      sx={{ position: 'relative', maxHeight: 380, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+      sx={{ position: 'relative', maxHeight: { xs: 420, md: 'max(320px, 56dvh)' }, border: 1, borderColor: 'divider', borderRadius: 1 }}>
       <Table stickyHeader size="small" aria-label={`Checkpoints on route ${route.id}`}>
         <TableHead>
           <TableRow>
@@ -62,7 +63,12 @@ export function CheckpointTable({ route, checkpoint, onSelect }: Props) {
                   {Math.round(point.mile)}
                 </ButtonBase>
               </TableCell>
-              <TableCell>{dayTime(point.eta, point.timezone)}</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                {clock(point.eta, point.timezone)}
+                <Typography variant="caption" component="div" color="text.secondary">
+                  {weekday(point.eta, point.timezone)} {zoneName(point.timezone, point.eta)}
+                </Typography>
+              </TableCell>
               <TableCell align="right">{point.wind_mph ?? '?'}</TableCell>
               <TableCell align="right">{point.rain_in_hr ?? '?'}</TableCell>
               <TableCell align="right">{point.snow_in_hr ?? '?'}</TableCell>

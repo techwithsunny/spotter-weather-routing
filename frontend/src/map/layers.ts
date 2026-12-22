@@ -143,6 +143,13 @@ export function showSelected(map: MapLibreMap, id: string) {
   map.setFilter('checkpoint-letters', isRoute(id))
 }
 
+/** Thickens the line of a route that's being pointed at in the list. */
+export function showPointed(map: MapLibreMap, id: string | null) {
+  const pointed = isRoute(id ?? '')
+  map.setPaintProperty('other-line', 'line-width', ['case', pointed, 6, 3.5])
+  map.setPaintProperty('other-casing', 'line-width', ['case', pointed, 10, 6.5])
+}
+
 export function addHeat(
   map: MapLibreMap,
   canvas: HTMLCanvasElement,

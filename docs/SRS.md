@@ -38,6 +38,9 @@ means it was clicked through in Chromium and no automated test covers it. "Not v
 | FR-26 | label simulated weather, and keep the storm in place for a later departure | `test_simulated_storm_shows_every_tier_and_is_labelled`, `test_picking_a_later_departure_keeps_the_simulated_storm_where_it_was` |
 | FR-27 | select routes and checkpoints from the map, the cards and the table | Manual browser check |
 | FR-28 | warn when routes come from a car profile, or gross weight passes 80,000 lb | `test_notices_say_what_the_plan_could_not_do` |
+| FR-29 | keep the trip in the page's address, so refresh, Back and a copied link restore it | `a trip survives the trip through a link`, checked by script in Chrome |
+| FR-30 | open the empty form when a link can't be read | `a link with a bad %s opens the empty form` |
+| FR-31 | move the clock and the truck to a picked checkpoint, and step to the next or previous one | Checked by script in Chrome |
 
 ## Non-functional requirements
 
@@ -62,7 +65,8 @@ means it was clicked through in Chromium and no automated test covers it. "Not v
 | NFR-17 | give up on a trip's outside calls after 40 seconds | `test_a_trip_stops_calling_out_when_its_time_is_up`, `test_a_slow_trickle_is_given_up_on` |
 | NFR-18 | stop before the free weather limits, and keep a share for other visitors | `test_the_shared_weather_limit_frees_up_after_a_minute`, `test_one_visitor_gets_a_share_of_the_weather_limit` |
 | NFR-19 | refuse calls that another website makes through a visitor's browser | `test_another_website_cannot_spend_the_limits_through_a_browser` |
-| NFR-20 | run only its own scripts, and refuse to be framed | Headers checked on the Docker build and on Vercel |
+| NFR-20 | run only its own scripts, and refuse to be framed | Headers checked on the Docker build and on Vercel, `test_answers_carry_security_headers` for the API |
+| NFR-21 | limit TomTom calls to 640 a day in each server process, keep a share for other visitors, and use the next router after that | `test_tomtom_calls_stop_before_the_free_plan_does`, `test_one_visitor_cannot_use_every_tomtom_call`, `test_a_used_up_tomtom_limit_sends_the_trip_to_the_next_provider`, `test_one_visitors_used_up_share_doesnt_pick_the_router_for_others` |
 
 ## External interfaces
 
@@ -76,5 +80,5 @@ means it was clicked through in Chromium and no automated test covers it. "Not v
 - Lower 48 states only, departing within 10 days. Loads from 0 to 60,000 lb.
 - The free truck router stops at 1,500 km between the two ends.
 - Gross weight is taken as the load plus 35,000 lb.
-- No database, accounts or cookies, so a plan can't be fetched again later. The same request can give
-  a different answer once the forecast changes.
+- No database, accounts or cookies, so a plan isn't stored. A link plans the trip again, and can give a
+  different answer once the forecast changes.

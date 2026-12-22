@@ -14,7 +14,7 @@ from django.core.cache import caches
 
 from ..errors import PlannerError
 from ..geo import LatLon, Route, miles_between, simplify
-from ..limits import keep_back, once, time_left
+from ..limits import keep_back, once, time_left, tomtom_room
 from . import osrm, tomtom, valhalla
 
 log = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ SIDE_STEPS = (0.22, -0.22, 0.12, -0.12, 0.35, -0.35)
 MIN_MILES = 0.5  # both ends can snap to the same spot on the road, which isn't a trip
 CACHE_SECONDS = 60 * 60
 WEATHER_SECONDS = 15.0  # of a trip's time, kept back for the forecast
+NO_TOMTOM = ":no-tomtom"  # ends the cache key of routes found without all of TomTom's
 RETRY_SECONDS = 2 * 60  # for a second-best answer, which may only mean a provider was busy
 
 # (origin, via or None, destination, gross weight, departure) -> routes
@@ -69,10 +70,13 @@ def _providers(direct_mi: float) -> list[Provider]:
 def find_routes(origin: LatLon, destination: LatLon, gross_lb: float, depart: float) -> RouteSet:
     """Routes sorted fastest first. Raises only if every provider fails."""
     providers = _providers(miles_between(origin, destination))
-    # Only TomTom uses the departure time, so only its answers depend on it.
-    when = int(depart) if providers[0].uses_departure else 0
+    # Only TomTom uses the departure time. To the quarter hour, or each second would be a new trip.
+    when = int(depart) // 900 if providers[0].uses_departure else 0
     trip = f"{origin}:{destination}:{gross_lb}:{when}"
     key = "routes:" + hashlib.sha256(trip.encode()).hexdigest()
+    if providers[0].name == "TomTom" and not caches["routes"].get(key) and not tomtom_room():
+        # Kept apart, so one visitor's used-up share doesn't pick the router for everyone.
+        providers, key = providers[1:], key + NO_TOMTOM
     with keep_back(WEATHER_SECONDS):
         return once(key, lambda: _find(key, providers, origin, destination, gross_lb, depart))
 
@@ -109,6 +113,8 @@ def _find(
             and len(found.routes) == WANTED
             and found.truck_rules == providers[0].truck_rules
         )
+        if not best and providers[0].name == "TomTom" and not tomtom_room():
+            key += NO_TOMTOM  # this visitor's share ran out halfway
         cache.set(key, found, CACHE_SECONDS if best else RETRY_SECONDS)
         return found
     failure = failure or PlannerError(
