@@ -153,16 +153,28 @@ def _fetch(cells: list[LatLon], first: int, last: int) -> list[Series]:
     results = payload if isinstance(payload, list) else [payload]
     if len(results) != len(cells):
         raise PlannerError("upstream", "Open-Meteo sent an incomplete answer.")
-    return [parse_series(result) for result in results]
+    try:
+        return [parse_series(result) for result in results]
+    except (AttributeError, LookupError, TypeError, ValueError) as error:
+        raise PlannerError("upstream", "Open-Meteo sent an unreadable answer.") from error
 
 
 def parse_series(result: dict) -> Series:
     units, hourly = result["hourly_units"], result["hourly"]
+    times = hourly["time"]
+    # Readings are found by counting hours from the first, so a skipped one would shift the rest.
+    if times != list(range(times[0], times[0] + len(times) * HOUR, HOUR)):
+        raise ValueError("the hours don't follow each other")
     for name, unit in VARIABLES.items():
         if units.get(name) != unit:
             raise PlannerError("upstream", f"Open-Meteo sent {name} in an unexpected unit.")
+        # JSON can hold NaN and false, which would both be judged low.
+        if any(isinstance(v, bool) or not abs(v or 0) < 1e6 for v in hourly[name]):
+            raise ValueError(f"{name} isn't a number")
+        if len(hourly[name]) != len(times):
+            raise ValueError(f"{len(hourly[name])} values of {name} for {len(times)} hours")
     return Series(
-        start=hourly["time"][0],
+        start=times[0],
         wind=hourly["wind_speed_10m"],
         gust=hourly["wind_gusts_10m"],
         rain=[

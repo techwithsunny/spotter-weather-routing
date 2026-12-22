@@ -1,3 +1,5 @@
+import threading
+
 from planner.checkpoints import Checkpoint, Stop
 from planner.geo import Route
 from planner.risk import Assessment, Conditions
@@ -15,3 +17,12 @@ def straight_route(miles, mph=60.0, points=None, roads=()):
 def checkpoint(tier, miles):
     stop = Stop(0, 0, miles, (40.0, -100.0), 0)
     return Checkpoint(stop, 0, Conditions(0, 0, 0), Assessment(tier, ""))
+
+
+def wait_until(ready):
+    """Wait for another thread. Fails after 5 seconds, so that a fault can't hang the tests."""
+    for _ in range(5000):
+        if ready():
+            return
+        threading.Event().wait(0.001)
+    raise AssertionError("waited 5 seconds")

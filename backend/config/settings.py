@@ -41,6 +41,12 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "OPTIONS": {"MAX_ENTRIES": 6000},
     },
+    # On their own, so that a run of place searches can't push out the forecasts.
+    "places": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "places",
+        "OPTIONS": {"MAX_ENTRIES": 2000},
+    },
     # On their own because each entry is about 100 KB, where a forecast is 3 KB.
     "routes": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",

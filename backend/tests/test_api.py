@@ -1,17 +1,22 @@
 import json
 import logging
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from django.core.cache.backends.locmem import LocMemCache
 from django.test import Client
 
 from planner import http, limits, routing, weather
 from planner.routing import Provider
-from tests.helpers import straight_route
+from tests.helpers import straight_route, wait_until
 
+PLACE = {"properties": {"countrycode": "US"}, "geometry": {"coordinates": [-105, 40]}}
+NOWHERE = {"features": []}  # Photon found no place
 CHICAGO, DENVER = "41.8781,-87.6298", "39.7392,-104.9903"
 
 
@@ -253,6 +258,74 @@ def test_one_transient_failure_is_retried(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"message": "Service unavailable"},
+        {"features": None},
+        {"features": {}},
+        {"features": [{**PLACE, "properties": {"countrycode": "US", "name": "\ud800"}}]},
+        {"features": [{"properties": {"countrycode": "US"}, "geometry": {"coordinates": [0, 91]}}]},
+        {"features": [{}]},
+        {"features": [{"properties": {"countrycode": "US"}, "geometry": None}]},
+        {"features": [{"properties": {"countrycode": "US"}, "geometry": {"coordinates": ["a"]}}]},
+        {"features": [{"properties": {"countrycode": "US"}, "geometry": {"coordinates": "ab"}}]},
+    ],
+)
+def test_an_odd_place_answer_is_a_clean_error_and_isnt_kept(monkeypatch, payload):
+    answer(
+        monkeypatch,
+        httpx.Response(200, content=json.dumps(payload)),
+        httpx.Response(200, json=NOWHERE),
+    )
+    status, body = get("geocode", q="denver")
+    assert (status, body["error"]["code"]) == (502, "upstream")
+    assert get("geocode", q="denver") == (200, {"places": []})
+
+
+def test_the_same_search_at_the_same_time_is_sent_once(monkeypatch):
+    sent, sending, reply = [], threading.Event(), threading.Event()
+
+    def request(*_, **__):
+        sent.append(1)
+        sending.set()
+        reply.wait(5)
+        return httpx.Response(200, json=NOWHERE)
+
+    monkeypatch.setattr(http, "_send", request)
+    with ThreadPoolExecutor(3) as pool:
+        first = pool.submit(get, "geocode", q="denver")
+        sending.wait(5)
+        others = [pool.submit(get, "geocode", q="denver") for _ in range(2)]
+        wait_until(lambda: limits._searches.total() == 3)
+        reply.set()
+    assert [job.result()[0] for job in (first, *others)] == [200] * 3
+    assert len(sent) == 1
+
+
+def test_searches_that_share_an_answer_send_the_same_text(monkeypatch):
+    sent = []
+
+    def request(method, url, params):
+        sent.append(params["q"])
+        return httpx.Response(200, json=NOWHERE)
+
+    monkeypatch.setattr(http, "_send", request)
+    for query in ("KANSAS City", "\u212aansas city", "kansas city"):  # \u212a is the Kelvin sign
+        get("geocode", q=query)
+    assert sent == ["kansas city"]
+
+
+def test_known_places_are_answered_even_when_searches_are_full(monkeypatch):
+    answer(monkeypatch, httpx.Response(200, json=NOWHERE))
+    assert get("geocode", q="denver")[0] == 200
+    monkeypatch.setattr(limits, "SEARCHES_AT_ONCE", 0)
+    assert get("geocode", q="denver")[0] == 200
+    status, body = get("geocode", q="boston")
+    assert (status, body["error"]["code"]) == (503, "busy")
+
+
 def test_upstream_down_is_a_clean_error(monkeypatch):
     answer(monkeypatch, httpx.Response(502), httpx.Response(502))
     status, body = get("geocode", q="denver")
@@ -283,7 +356,7 @@ def test_api_key_never_reaches_logs_or_errors(monkeypatch, settings, caplog):
 
 
 def test_unexpected_errors_dont_leak_details(monkeypatch):
-    def boom(query):
+    def boom(query, visitor):
         raise RuntimeError("internal detail")
 
     monkeypatch.setattr("planner.geocoding.search", boom)
@@ -325,6 +398,51 @@ def test_addresses_in_one_ipv6_network_count_as_one_visitor(monkeypatch):
     assert codes == [200, 200, 429, 200, 200, 200, 200]
 
 
+def test_a_header_that_isnt_an_address_doesnt_make_a_new_visitor(monkeypatch):
+    monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "2/min"})
+    codes = [
+        Client().get("/api/health", headers={"X-Forwarded-For": text}).status_code
+        for text in ("one", "two", "three")
+    ]
+    assert codes == [200, 200, 429]
+
+
+@pytest.mark.parametrize(
+    ("addresses", "other"),
+    [
+        (("192.0.2.1:4711", "192.0.2.1:4712", "192.0.2.1"), "192.0.2.2:4711"),
+        (("[2001:db8::1]:4711", "[2001:db8::2]:4712", "2001:db8::1"), "[2001:db8:1::1]:4711"),
+    ],
+)
+def test_a_port_after_the_address_doesnt_make_a_new_visitor(monkeypatch, addresses, other):
+    monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "2/min"})
+    codes = [
+        Client().get("/api/health", headers={"X-Forwarded-For": text}).status_code
+        for text in (*addresses, other)
+    ]
+    assert codes == [200, 200, 429, 200]
+
+
+def test_a_visitor_without_an_address_is_still_counted(monkeypatch):
+    monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "1/min"})
+    assert [Client(REMOTE_ADDR=None).get("/api/health").status_code for _ in "ab"] == [200, 429]
+
+
+def test_requests_at_the_same_time_are_all_counted(monkeypatch):
+    monkeypatch.setattr("planner.throttles.VisitorThrottle.THROTTLE_RATES", {"anon": "5/min"})
+    read = LocMemCache.get
+
+    def slow_read(*args, **kwargs):
+        found = read(*args, **kwargs)
+        threading.Event().wait(0.005)
+        return found
+
+    monkeypatch.setattr(LocMemCache, "get", slow_read)
+    with ThreadPoolExecutor(20) as pool:
+        codes = list(pool.map(lambda _: get("health")[0], range(20)))
+    assert codes.count(200) == 5
+
+
 def test_a_busy_server_refuses_trips_but_still_answers_the_rest(upstream, monkeypatch):
     upstream()
     monkeypatch.setattr(limits, "TRIPS_AT_ONCE", 0)
@@ -349,3 +467,4 @@ def test_answers_carry_security_headers():
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert "default-src 'none'" in headers["Content-Security-Policy"]
     assert "Set-Cookie" not in headers
+    assert "no-store" in Client().get("/api/geocode").headers["Cache-Control"]
