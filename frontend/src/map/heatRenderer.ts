@@ -25,7 +25,7 @@ export function toTierScale(value: number, edges: readonly number[]) {
  * the edge, so the map reads like a weather chart and always matches the legend. Low is faint and
  * builds towards its edge.
  */
-export function buildRamp(edges: readonly number[]) {
+export function buildRamp(edges: readonly number[], softTop = false) {
   const ramp = new Uint8ClampedArray(RAMP_STEPS * 4)
   const colors = TIERS.map((tier) => {
     const hex = parseInt(RISK[tier].color.slice(1), 16)
@@ -35,8 +35,9 @@ export function buildRamp(edges: readonly number[]) {
     const value = toTierScale((i / (RAMP_STEPS - 1)) * edges[edges.length - 1], edges)
     const tier = Math.min(Math.floor(value), 4)
     const next = Math.min(tier + 1, 4)
-    // No blend into "no travel". That line is a rule, so it shows as a line.
-    const blend = tier === 3 ? 0 : Math.max(0, (value - tier - 0.85) / 0.15)
+    // No blend into "no travel" on a real reading. That line is a rule, so it shows as a line.
+    const width = tier < 3 ? 0.15 : softTop ? 0.1 : 0
+    const blend = width && Math.max(0, (value - tier - 1 + width) / width)
     for (let c = 0; c < 3; c++) {
       ramp[i * 4 + c] = colors[tier][c] + (colors[next][c] - colors[tier][c]) * blend
     }
@@ -106,7 +107,10 @@ export class HeatRenderer {
 
     const packed = (values: (number | null)[][]) =>
       values.map((frame) => Float32Array.from(frame, (value) => value ?? MISSING))
-    const ramp = (edges: readonly number[]) => ({ colors: buildRamp(edges), top: edges[3] })
+    const ramp = (edges: readonly number[], softTop = false) => ({
+      colors: buildRamp(edges, softTop),
+      top: edges[3],
+    })
     const { layers, scales } = heatmap
     this.frames = {
       // No travel counts as 5 here. At 4, only the middle of such an area would reach the purple,
@@ -117,7 +121,7 @@ export class HeatRenderer {
       snow: packed(layers.snow),
     }
     this.ramps = {
-      risk: ramp([1, 2, 3, 4]),
+      risk: ramp([1, 2, 3, 4], true),
       wind: ramp(scales.wind),
       rain: ramp(pastTop(scales.rain)),
       snow: ramp(pastTop(scales.snow)),
