@@ -100,6 +100,7 @@ the safest one.
   tier, computed by the same `risk.py`, load rules included.
 - A truck marker shows where the selected route has you at the slider's hour.
 
+- A spot next to a missing reading is left clear, unless the known readings say no travel.
 - The colours between grid points are interpolated. The checkpoints, not the heatmap, decide the
   recommendation.
 - `plan` and `heatmap` are separate calls that share cached routes and forecasts. If the server
