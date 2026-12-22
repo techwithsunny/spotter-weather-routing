@@ -104,6 +104,7 @@ Every variable is optional, set in the API's environment, and listed in `backend
 | `DJANGO_SECRET_KEY` | Random at startup. Nothing is signed with it |
 | `DJANGO_ALLOWED_HOSTS` | `localhost`, `127.0.0.1` and `.vercel.app` |
 | `DJANGO_DEBUG` | Off unless `1` |
+| `NUM_PROXIES` | `0`, so `X-Forwarded-For` is ignored. Docker Compose sets `1` |
 
 ## Observability
 

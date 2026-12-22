@@ -53,8 +53,9 @@ set in `backend/config/settings.py`.
   forgets the counts. A shared store such as Redis would fix that.
 - Scripts can leave out the `Sec-Fetch-Site` header. It only stops other websites, so the rate
   limits have to stop the rest.
-- Visitors are told apart by address, taken from `X-Forwarded-For`. That's only safe behind a proxy
-  that sets the header itself, as Vercel and the included nginx do. Don't expose port 8000 directly.
+- Visitors are told apart by the address in `REMOTE_ADDR`. `X-Forwarded-For` is ignored, because on
+  Vercel a visitor can replace it by sending `X_Forwarded_For`. Docker turns it on with
+  `NUM_PROXIES=1`, as its nginx sets the header itself, so don't expose port 8000 directly.
 - In the Docker setup, working out several coast-to-coast trips at once keeps one processor busy, so
   even a health check can take seconds. More server processes would need the shared store above.
 - A trip link holds the places and the time, so anyone who has it can read them. The place names in it
