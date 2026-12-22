@@ -90,7 +90,7 @@ def test_tomtom_calls_stop_before_the_free_plan_does(clock):
         with trip_slot(visitor):
             for _ in range(160):
                 spend_tomtom()
-    assert refused(spend_tomtom).code == "rate_limited"
+    assert refused(spend_tomtom).code == "over_share"
     clock[0] += limits.DAY
     spend_tomtom()
 
@@ -99,7 +99,7 @@ def test_one_visitor_cannot_use_every_tomtom_call(clock):
     with trip_slot("a"):
         for _ in range(limits.TOMTOM_SHARE):
             spend_tomtom()
-        assert refused(spend_tomtom).code == "rate_limited"
+        assert refused(spend_tomtom).code == "over_share"
     with trip_slot("b"):
         spend_tomtom()
 

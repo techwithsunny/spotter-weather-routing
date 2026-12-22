@@ -131,7 +131,7 @@ def fetch_json(
                     status=503,
                     retry_after=_seconds_until_reset(response),
                 )
-            if response.status_code < 500:
+            if response.status_code < 500 and response.status_code != 408:  # 408 is a timeout
                 raise PlannerError("upstream_rejected", f"{name} couldn't answer this request.")
         if attempt == 0:
             time.sleep(min(1.0, max(0.0, time_left() - 1)))

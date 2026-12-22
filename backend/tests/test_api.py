@@ -53,11 +53,10 @@ def upstream(monkeypatch):
         south = [(40 - n / 60, -104.99 + n / 20) for n in range(101)]
         middle = [(40, -104.99 + n / 20) for n in range(101)]
         routes = [
-            straight_route(300, mph=60),
+            straight_route(100, mph=25, points=middle),
             straight_route(100, mph=20, points=north),
             straight_route(100, mph=18, points=south),
         ]
-        routes[0] = straight_route(100, mph=25, points=middle)
         fake = Provider("Fake", lambda *_: routes, True, 9999, 0)
         monkeypatch.setattr(routing, "_providers", lambda miles: [fake])
 
@@ -326,8 +325,9 @@ def test_known_places_are_answered_even_when_searches_are_full(monkeypatch):
     assert (status, body["error"]["code"]) == (503, "busy")
 
 
-def test_upstream_down_is_a_clean_error(monkeypatch):
-    answer(monkeypatch, httpx.Response(502), httpx.Response(502))
+@pytest.mark.parametrize("status_code", [502, 408])
+def test_upstream_down_is_a_clean_error(monkeypatch, status_code):
+    answer(monkeypatch, httpx.Response(status_code), httpx.Response(status_code))
     status, body = get("geocode", q="denver")
     assert (status, body["error"]["code"]) == (503, "upstream")
 

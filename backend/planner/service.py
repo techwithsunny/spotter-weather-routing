@@ -2,7 +2,7 @@
 
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .checkpoints import Checkpoint, ForecastAt, Stop, evaluate, place_stops, track
@@ -81,7 +81,6 @@ def build_plan(trip: Trip) -> dict:
                 "roads": main_roads(roads[i], [other for j, other in enumerate(roads) if j != i]),
                 "geometry": [[round(lon, 5), round(lat, 5)] for lat, lon in route.points],
                 "miles": [round(mile, 2) for mile in route.miles],
-                "drive_s": round(route.drive_s),
                 "track": [
                     [round(seconds), round(mile, 1)]
                     for seconds, mile in track(route, stops[s.route_id], trip.rest)
@@ -162,10 +161,8 @@ def build_heatmap(trip: Trip) -> dict:
             "columns": grid.columns,
             "cells": grid.cells,
         },
-        "start": datetime.fromtimestamp(trip.depart, UTC).isoformat(),
         "scales": {"wind": WIND_EDGES, "rain": RAIN_EDGES, "snow": SNOW_EDGES},
         "layers": frames(grid, forecast, trip.depart, trip.load_lb),
-        "simulated": trip.simulate,
     }
 
 

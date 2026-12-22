@@ -1,9 +1,11 @@
 import json
+import math
 from itertools import pairwise
 from pathlib import Path
 
 import pytest
 from django.core.cache import caches
+from django.core.cache.backends.locmem import LocMemCache
 
 from planner import limits, routing
 from planner.errors import PlannerError
@@ -282,6 +284,119 @@ def test_a_share_that_runs_out_halfway_isnt_everyones_answer(monkeypatch, settin
         assert find_routes(*trip).provider == "TomTom"
 
 
+def tomtom_then(monkeypatch, tomtom_fetch, other_fetch=lambda *_: [STRAIGHT, NORTH, SOUTH]):
+    chain = [
+        Provider("TomTom", tomtom_fetch, True, 9999, 0),
+        Provider("Other", other_fetch, True, 9999, 0),
+    ]
+    monkeypatch.setattr(routing, "_providers", lambda miles: chain)
+
+
+def two_routes(origin, via, *_):
+    """TomTom with two routes to offer, and none through a side point."""
+    limits.spend_tomtom()
+    return [] if via else [STRAIGHT, NORTH]
+
+
+def test_another_engines_three_routes_arent_everyones_when_one_share_runs_out(monkeypatch):
+    monkeypatch.setattr(limits, "TOMTOM_SHARE", 1)
+    tomtom_then(monkeypatch, two_routes)
+    trip = ((40, -100), (40, -97), 60_000, 0)
+    with limits.trip_slot("a"):
+        assert find_routes(*trip).provider == "Other"
+    tomtom_then(monkeypatch, lambda *_: [STRAIGHT, NORTH, SOUTH])
+    with limits.trip_slot("b"):
+        assert find_routes(*trip).provider == "TomTom"
+
+
+def test_a_full_answer_from_a_visitors_last_call_is_shared(monkeypatch):
+    monkeypatch.setattr(limits, "TOMTOM_SHARE", 1)
+    calls = []
+
+    def fetch(*_):
+        limits.spend_tomtom()
+        calls.append(1)
+        return [STRAIGHT, NORTH, SOUTH]
+
+    tomtom_then(monkeypatch, fetch)
+    for visitor in ("a", "b"):
+        with limits.trip_slot(visitor):
+            assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "TomTom"
+    assert len(calls) == 1
+
+
+def test_an_answer_standing_in_for_a_busy_tomtom_isnt_kept_long(monkeypatch):
+    def busy_at_side_points(origin, via, *_):
+        if via:
+            raise PlannerError("rate_limited", "")
+        return [STRAIGHT, NORTH]
+
+    monkeypatch.setattr(routing, "RETRY_SECONDS", 0)
+    trip = ((40, -100), (40, -97), 60_000, 0)
+    with limits.trip_slot("a"):
+        tomtom_then(monkeypatch, busy_at_side_points)
+        assert find_routes(*trip).provider == "Other"
+        tomtom_then(monkeypatch, lambda *_: [STRAIGHT, NORTH, SOUTH])
+        assert find_routes(*trip).provider == "TomTom"
+
+
+def test_a_second_best_answer_never_replaces_a_better_one(monkeypatch):
+    monkeypatch.setattr(limits, "TOMTOM_SHARE", 1)
+    trip = ((40, -100), (40, -97), 60_000, 0)
+    with limits.trip_slot("b"):
+        limits.spend_tomtom()
+        tomtom_then(monkeypatch, two_routes)
+        assert len(find_routes(*trip).routes) == 3
+    with limits.trip_slot("a"):  # its last call goes well, and then everything else is down
+        tomtom_then(monkeypatch, two_routes, lambda *_: [])
+        assert len(find_routes(*trip).routes) == 2
+    with limits.trip_slot("b"):
+        assert len(find_routes(*trip).routes) == 3
+
+
+def test_a_share_that_frees_up_during_the_search_still_isnt_everyones_answer(monkeypatch):
+    monkeypatch.setattr(limits, "TOMTOM_SHARE", 1)
+
+    def other(*_):
+        limits.reset()  # a call from a day ago has just stopped counting
+        return [STRAIGHT, NORTH, SOUTH]
+
+    tomtom_then(monkeypatch, two_routes, other)
+    trip = ((40, -100), (40, -97), 60_000, 0)
+    with limits.trip_slot("a"):
+        assert find_routes(*trip).provider == "Other"
+    tomtom_then(monkeypatch, lambda *_: [STRAIGHT, NORTH, SOUTH])
+    with limits.trip_slot("b"):
+        assert find_routes(*trip).provider == "TomTom"
+
+
+@pytest.mark.parametrize(
+    ("code", "found_all", "kept"),
+    [
+        ("upstream", False, routing.RETRY_SECONDS),
+        ("upstream_rejected", False, routing.CACHE_SECONDS),  # that point is just in a lake
+        ("upstream", True, routing.CACHE_SECONDS),
+    ],
+)
+def test_a_passing_fault_at_a_side_point_isnt_kept_long(monkeypatch, code, found_all, kept):
+    calls = []
+
+    def fetch(origin, via, *_):
+        calls.append(via)
+        if found_all and len(calls) == 3:
+            return [SOUTH]
+        if via:
+            raise PlannerError(code, "")
+        return [STRAIGHT, NORTH]
+
+    lives = []
+    for name in ("set", "add"):
+        monkeypatch.setattr(LocMemCache, name, lambda *args: lives.append(args[3]))
+    tomtom_then(monkeypatch, fetch)
+    find_routes((40, -100), (40, -97), 60_000, 0)
+    assert lives == [kept]
+
+
 def test_departures_in_the_same_quarter_hour_share_their_routes(monkeypatch):
     calls = []
 
@@ -371,3 +486,59 @@ def test_a_call_that_cannot_start_in_time_isnt_waited_for(monkeypatch):
     monkeypatch.setattr(routing, "time_left", lambda: 20.0)
     assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Slow"
     assert find_routes((41, -100), (41, -97), 60_000, 0).provider == "Quick"
+
+
+POINTS = [(40, -100 + n) for n in range(4)]
+HOURS_1_TO_3 = [0.0, 3600.0, 7200.0, 10_800.0]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        Route([(40, -100)], [0.0], [0.0], []),
+        Route(POINTS, [0.0, 53.0, 106.0], HOURS_1_TO_3, []),
+        Route(POINTS, [0.0, 53.0, 106.0, 159.0], HOURS_1_TO_3[:3], []),
+        Route([(40, -100), (40, math.nan)], [0.0, 53.0], [0.0, 3600.0], []),
+        Route([(40, -100), (91, -99)], [0.0, 53.0], [0.0, 3600.0], []),
+        Route([(40, -100), (40, -181)], [0.0, 53.0], [0.0, 3600.0], []),
+        Route(POINTS, [0.0, 53.0, math.nan, 159.0], HOURS_1_TO_3, []),
+        Route(POINTS, [0.0, 53.0, 106.0, math.inf], HOURS_1_TO_3, []),
+        Route(POINTS, [0.0, 53.0, 106.0, 1e12], HOURS_1_TO_3, []),
+        Route(POINTS, [0.0, 100.0, 30_100.0, 300.0], HOURS_1_TO_3, []),  # hidden by the total
+        Route(POINTS, [100.0, 153.0, 206.0, 259.0], HOURS_1_TO_3, []),  # starts part way
+        Route(POINTS, [0.0, 53.0, 106.0, 159.0], [40_000.0] * 4, []),
+        Route(POINTS, [0.0, 53.0, 106.0, 159.0], [0.0, 1.0, 2.0, 3.0], []),  # too fast
+        Route(POINTS, [0.0, 50.0, 100.0, 150.0], [0.0, 0.0, 7200.0, 10_800.0], []),  # one hop
+        Route(POINTS, [-1e12, 53.0, 106.0, 159.0], HOURS_1_TO_3, []),
+        Route(POINTS, [0.0, 53.0, 106.0, 159.0], [0.0, 7200.0, 3600.0, 10_800.0], []),
+        Route(POINTS, [0.0, 53.0, 106.0, 159.0], [0.0, 3600.0, 7200.0, 1e9], []),
+    ],
+)
+def test_a_route_with_impossible_numbers_goes_to_the_next_provider(monkeypatch, bad):
+    tomtom_then(monkeypatch, lambda *_: [STRAIGHT, NORTH, SOUTH, bad])
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Other"
+
+
+def test_too_many_routes_or_points_go_to_the_next_provider(monkeypatch):
+    tomtom_then(monkeypatch, lambda *_: [STRAIGHT, NORTH, SOUTH] * 4)
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Other"
+    monkeypatch.setattr(routing, "MAX_POINTS", len(NORTH.points) - 1)
+    tomtom_then(monkeypatch, lambda *_: [NORTH], lambda *_: [STRAIGHT])
+    assert find_routes((41, -100), (41, -97), 60_000, 0).provider == "Other"
+
+
+def test_a_number_too_big_for_a_float_goes_to_the_next_provider(monkeypatch):
+    tomtom_then(monkeypatch, lambda *_: [10**400 / tomtom.METERS_PER_MILE])
+    assert find_routes((40, -100), (40, -97), 60_000, 0).provider == "Other"
+
+
+def test_repeated_points_stops_and_rounding_are_part_of_real_routes(provider):
+    points = [(40, -100), (40, -100), (40, -99), (40, -99), (40, -97)]
+    miles = [0.0, 0.0, 53.0, 53.0 - 1e-12, 159.0]
+    provider([Route(points, miles, [0.0, 0.0, 3600.0, 3900.0, 10_800.0], [])])
+    assert len(find_routes((40, -100), (40, -97), 60_000, 0).routes) == 1
+
+
+def test_a_coast_to_coast_route_is_accepted():
+    long = path(*[(40, -124 + n / 50) for n in range(2501)])  # 100,000 points
+    routing._check([long, long, long, long])
