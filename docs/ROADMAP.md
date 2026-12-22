@@ -10,7 +10,7 @@ hosted copy.
 
 | Item | Why | Done when |
 |---|---|---|
-| Try TomTom with a real key | That code has only been tested on a sample answer | A live trip plans through TomTom, and a recorded answer becomes a test fixture |
+| Record a TomTom answer for the tests | It works on live trips, but its automated test still uses a hand-made sample | A recorded answer becomes a test fixture |
 | Watch the hosted app under its real limits | Vercel's servers may share outgoing addresses with other users of the free services | Long trips plan reliably, or the paid Open-Meteo host is switched on |
 
 ## Next

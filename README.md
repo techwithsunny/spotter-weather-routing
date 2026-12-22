@@ -35,7 +35,7 @@ Optional keys go in the environment of the API. `backend/.env.example` lists the
 
 | Name | What it changes |
 |---|---|
-| `TOMTOM_API_KEY` | Routes come from TomTom first (truck mode, live traffic). Tested on a sample answer in TomTom's documented format, not yet on the live service. |
+| `TOMTOM_API_KEY` | Routes come from TomTom first (truck mode, live traffic). The hosted app uses it. Checked on live trips from 90 to 2,877 miles. |
 | `OPEN_METEO_API_KEY` | Uses Open-Meteo's paid host and its higher limits. |
 
 ## How it works
@@ -118,7 +118,7 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 
 ## Tests
 
-`make check` runs 170 backend tests and 12 frontend tests, along with linting, type checks and the
+`make check` runs 175 backend tests and 12 frontend tests, along with linting, type checks and the
 production build. Tests never use the network. Provider tests run on recorded answers from Valhalla,
 OSRM and Open-Meteo.
 
