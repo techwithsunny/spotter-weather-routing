@@ -116,7 +116,14 @@ async function get<T>(path: string, params: Record<string, string>, signal: Abor
   }
   const body = await response.json().catch(() => null)
   if (response.ok && body) return body as T
-  const problem = body?.error
+  // Vercel's own limit answers before the server does, without our message. It counts by the minute.
+  const problem =
+    response.status === 429 && body?.error?.retry_after === undefined
+      ? {
+          message: "That's a lot of requests at once. Try again in a minute.",
+          retry_after: Number(response.headers.get('Retry-After')) || 60,
+        }
+      : body?.error
   throw new ApiError(
     problem?.message ?? 'The server had a problem. Try again in a minute.',
     problem?.fields,
