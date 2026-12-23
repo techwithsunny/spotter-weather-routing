@@ -107,6 +107,12 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
   empty trailer. The load rules use the number you typed.
 - Sustained wind drives the rules. Gusts are shown beside it, because the brief gives them no rule.
 - No-travel miles rank above severe miles, although the brief's list starts at severe.
+- The brief ranks average risk before time, and also asks to balance the two. So a gap in average risk
+  of 0.25 or less, on the 0 to 4 scale, lets time decide. Los Angeles to Seattle shows why: on one
+  forecast the lowest-risk route saved 0.09 and took about 5 hours longer. Severe and high miles always
+  come before time. Set `LEVEL_RISK` in `recommend.py` to 0 for the brief's exact order.
+- The last checkpoint is the destination. When what's left is under a quarter of the spacing, it joins
+  the stretch before, so that one can be up to a quarter longer.
 - ETAs are driving time only. A switch adds a simplified version of the US rest rules: 30 minutes
   after 8 hours of driving and 10 hours off after 11.
 - Departure is local time where the trip starts. Each checkpoint shows its own local time.
@@ -123,8 +129,9 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 - The routing and weather services are free public ones with shared limits. Long trips at 10 mile
   spacing read weather on a coarser grid to stay inside them, and several in a row can hit the
   per-minute limit. The app then waits and tries again.
-- The cache and the limits per visitor live in each server's memory, so they aren't shared between
-  servers. [SECURITY.md](SECURITY.md) lists what is protected and what isn't.
+- The cache and the app's limits per visitor live in each server's memory, so they aren't shared
+  between servers. On the live site a Vercel rule also limits trip requests per address.
+  [SECURITY.md](SECURITY.md) lists what is protected and what isn't.
 - A forecast point can miss a local gust or a mountain pass. This is a planning aid, not a safety
   system.
 
