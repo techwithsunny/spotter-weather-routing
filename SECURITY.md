@@ -27,7 +27,7 @@ The risks in more detail:
 | **Cross-site request forgery** | The API only accepts `GET` and changes nothing, and there's no login to misuse. Opening a trip link does plan that trip, and it counts against the limits of whoever opened it. What another site could do is spend the shared limits through its visitors' browsers, so calls marked `Sec-Fetch-Site: cross-site` get a 403. No CORS headers are sent, so other sites can't read answers either. |
 | **Session theft** | There are no sessions, cookies or tokens, and nothing is kept in browser storage. |
 | **Clickjacking** | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
-| **Too many requests** | 24 trip requests a minute per visitor, 120 for everything else. An IPv6 home network counts as one visitor. |
+| **Too many requests** | 24 trip requests a minute per visitor, 120 for everything else. An IPv6 home network counts as one visitor. On the live site a Vercel firewall rule also stops an address at 30 trip requests a minute, before they reach the app. Checked on 23 December 2026: of 60 sent at once, 30 got through and 30 got a 429. |
 | **A few slow requests tying up the server** | At most 8 trips are worked out at once in a server process, 3 per visitor, and each stops calling out after 40 seconds. Place search has 6 slots of its own, 3 per visitor, with 8 seconds each. That leaves two threads for health checks. The time covers a reply that arrives a few bytes at a time. |
 | **One visitor using up the weather quota** | Lookups are counted by place, the way Open-Meteo counts them, and stop just under its free limits. One visitor can use 480 a minute of the 580, 3,000 an hour of the 4,900, and 6,000 a day of the 9,800. |
 | **Place search used to overload a free service** | A server process sends Photon at most 300 calls a minute for everyone together, retries included. When Photon fails, it isn't asked for 5 minutes, or for as long as a 429 asks. Open-Meteo answers instead, and each of those calls counts as one place in the weather limits above, including the visitor's share. Photon's answers are kept for a day and the backup's for 5 minutes. The same search asked twice at once by one visitor is sent once. |
@@ -47,10 +47,13 @@ set in `backend/config/settings.py`.
 
 ## What isn't
 
-- **No app can promise it can't be knocked over.** A flood from many addresses has to be stopped
-  before it reaches the app. On Vercel that is the platform's own protection.
-- Counts live in each server's memory. Several servers allow several times the rate, and a restart
-  forgets the counts. A shared store such as Redis would fix that.
+- **No app can promise it can't be knocked over.** The firewall rule stops one address. A flood from
+  many addresses is left to Vercel's own protection.
+- The app's own counts live in each server's memory. Several servers allow several times the rate, and
+  a restart forgets the counts. The firewall rule covers that for trips on the live site, but not for
+  place search, the daily budgets or a copy hosted elsewhere. A shared store such as Redis would.
+- The firewall rule is set in the Vercel project, not in this repository, so a new project needs it
+  added again.
 - Scripts can leave out the `Sec-Fetch-Site` header. It only stops other websites, so the rate
   limits have to stop the rest.
 - Visitors are told apart by the address in `REMOTE_ADDR`. `X-Forwarded-For` is ignored, because on
