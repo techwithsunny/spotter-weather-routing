@@ -39,8 +39,6 @@ export function TripBar({ trip, start, zone, copied, onNew, onEdit, onCopy }: Pr
         <ArrowBack />
       </IconButton>
       <ButtonBase
-        aria-label="Edit trip"
-        aria-describedby="trip-name trip-facts"
         onClick={onEdit}
         sx={{
           flex: 1,
@@ -54,7 +52,6 @@ export function TripBar({ trip, start, zone, copied, onNew, onEdit, onCopy }: Pr
       >
         <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
           <Typography
-            id="trip-name"
             component="span"
             noWrap
             sx={{ display: 'block', fontWeight: 600, lineHeight: 1.2 }}
@@ -62,7 +59,6 @@ export function TripBar({ trip, start, zone, copied, onNew, onEdit, onCopy }: Pr
             {city(trip.origin.label)} to {city(trip.destination.label)}
           </Typography>
           <Typography
-            id="trip-facts"
             component="span"
             variant="caption"
             color="text.secondary"
@@ -72,7 +68,7 @@ export function TripBar({ trip, start, zone, copied, onNew, onEdit, onCopy }: Pr
             {dayTime(start, zone)}, {wholeNumber(trip.loadLb)} lb
           </Typography>
         </Box>
-        <Edit fontSize="small" sx={{ color: 'text.secondary' }} />
+        <Edit fontSize="small" titleAccess="Edit trip" sx={{ color: 'text.secondary' }} />
       </ButtonBase>
       <IconButton aria-label="Copy link" onClick={onCopy} sx={{ width: 44, height: 44 }}>
         {copied ? <Check color="primary" /> : <Link />}
