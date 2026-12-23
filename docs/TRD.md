@@ -62,6 +62,7 @@ Errors share one shape. [ERROR-HANDLING.md](../ERROR-HANDLING.md) lists the code
 | OSRM (public demo) | Longer trips, car profile | No | Calls are spaced 1 second apart | 1 hour |
 | Open-Meteo | Forecasts | Optional | Each location counts as a call: 600 a minute, 5,000 an hour, 10,000 a day | 30 minutes |
 | Photon | Place search | No | It asks for fair use. Each server process stops at 300 calls a minute | 1 day, or 10 minutes when nothing was found |
+| Open-Meteo place search | Backup for Photon: towns only, GeoNames data | No | Counted in the forecast limits above, one call each | 5 minutes, or not at all when nothing was found |
 | OpenFreeMap | Map tiles, fetched by the browser | No | None stated here | By the browser |
 
 A result with fewer than three routes is only cached for 2 minutes, in case a provider was busy. So is
@@ -117,6 +118,6 @@ tracing or alerts.
 
 - Each outside call has a 15 second timeout (5 to connect) and one retry for a network or 5xx error.
   A whole trip gets 40 seconds, and a place search 8.
-- Routing falls through to the next provider. Weather has no second source, so its failure is shown.
+- Routing falls through to the next provider, and place search from Photon to Open-Meteo. Weather has no second source, so its failure is shown.
 - If the heatmap fails, the routes and the recommendation still work.
 - Rate limits, headers and input checks are in [SECURITY.md](../SECURITY.md).

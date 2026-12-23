@@ -9,11 +9,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from django.core.cache import caches
 from django.core.cache.backends.locmem import LocMemCache
 from django.test import Client
 
 from config import settings as settings_file
-from planner import http, limits, routing, weather
+from planner import geocoding, http, limits, routing, weather
 from planner.routing import Provider
 from tests.helpers import straight_route, wait_until
 
@@ -234,7 +235,7 @@ def answer(monkeypatch, *responses):
 
 
 def test_rate_limit_says_when_to_retry(monkeypatch):
-    answer(monkeypatch, httpx.Response(429, headers={"Retry-After": "30"}))
+    answer(monkeypatch, *[httpx.Response(429, headers={"Retry-After": "30"})] * 2)
     status, body = get("geocode", q="denver")
     assert status == 503
     assert body["error"]["code"] == "rate_limited"
@@ -278,11 +279,182 @@ def test_an_odd_place_answer_is_a_clean_error_and_isnt_kept(monkeypatch, payload
     answer(
         monkeypatch,
         httpx.Response(200, content=json.dumps(payload)),
+        httpx.Response(200, json={"results": None}),
         httpx.Response(200, json=NOWHERE),
     )
     status, body = get("geocode", q="denver")
     assert (status, body["error"]["code"]) == (502, "upstream")
     assert get("geocode", q="denver") == (200, {"places": []})
+
+
+def town(name="Denver", state="Colorado", lat=39.739, lon=-104.985, **changes):
+    """One place as Open-Meteo sends it."""
+    place = {"name": name, "admin1": state, "latitude": lat, "longitude": lon}
+    return place | {"country_code": "US", "feature_code": "PPL"} | changes
+
+
+def two_services(monkeypatch, photon, backup):
+    """Answer each service with its own function. Returns the hosts called, in order."""
+    called = []
+
+    def request(method, url, **kwargs):
+        host = httpx.URL(url).host
+        called.append(host)
+        return {"photon.komoot.io": photon, "geocoding-api.open-meteo.com": backup}[host]()
+
+    monkeypatch.setattr(http, "_send", request)
+    return called
+
+
+def refuse_connection():
+    raise httpx.ConnectError("refused")
+
+
+def test_the_backup_answers_when_photon_cant_be_reached(monkeypatch):
+    called = two_services(
+        monkeypatch,
+        photon=refuse_connection,
+        backup=lambda: httpx.Response(200, json={"results": [town()]}),
+    )
+    places = [
+        {"label": "Denver, Colorado", "lat": 39.739, "lon": -104.985, "timezone": "America/Denver"}
+    ]
+    assert get("geocode", q="denver") == (200, {"places": places})
+    assert called == ["photon.komoot.io"] * 2 + ["geocoding-api.open-meteo.com"]
+    called.clear()
+    assert get("geocode", q="denver, co") == (200, {"places": places})
+    assert called == ["geocoding-api.open-meteo.com"]  # Photon is left alone for a while
+    assert sum(count for *_, count in limits._spent) == 2  # out of the weather limit
+
+
+def test_photon_is_asked_again_after_a_rest(monkeypatch):
+    now = [1_800_000_000.0]
+    monkeypatch.setattr("django.core.cache.backends.locmem.time.time", lambda: now[0])
+    found = {"results": [town()]}
+    called = two_services(monkeypatch, refuse_connection, lambda: httpx.Response(200, json=found))
+    get("geocode", q="denver")
+    get("geocode", q="denver")
+    assert len(called) == 3  # the backup's answer is kept for as long as Photon rests
+    now[0] += geocoding.REST_SECONDS + 1
+    get("geocode", q="denver")
+    assert called[3:] == called[:3]
+
+
+@pytest.mark.parametrize("backup_hangs", [False, True])
+def test_a_hanging_photon_leaves_time_for_the_backup(monkeypatch, backup_hangs):
+    now = [1000.0]
+    monkeypatch.setattr(limits.time, "monotonic", lambda: now[0])
+
+    def hang():
+        now[0] += limits.time_left()  # the network layer ends it there
+        raise httpx.ReadTimeout("slow")
+
+    def reply():
+        now[0] += geocoding.BACKUP_SECONDS - 1
+        return httpx.Response(200, json={"results": [town()]})
+
+    two_services(monkeypatch, hang, hang if backup_hangs else reply)
+    assert get("geocode", q="denver")[0] == (503 if backup_hangs else 200)
+    assert now[0] - 1000 <= limits.SEARCH_SECONDS
+
+
+@pytest.mark.parametrize(
+    "found, labels",
+    [
+        ({"generationtime_ms": 0.1}, []),  # nothing matched
+        (
+            {
+                "results": [
+                    town("Hilo", "Hawaii", 19.73, -155.09),
+                    town("Denali", "Alaska", 63.07, -151.0),
+                    town("Denver Hill", feature_code="MT"),
+                    town("Somewhere", feature_code=""),
+                    town("Denver", "Ontario", 43.0, -80.0, country_code="CA"),
+                    town(),
+                    town(lat=39.8),
+                ]
+            },
+            ["Denver, Colorado"],
+        ),
+    ],
+)
+def test_the_backup_offers_only_towns_a_trip_can_use(monkeypatch, found, labels):
+    two_services(monkeypatch, refuse_connection, lambda: httpx.Response(200, json=found))
+    status, body = get("geocode", q="denver")
+    assert (status, [place["label"] for place in body["places"]]) == (200, labels)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"results": None},
+        {"results": ["Denver"]},
+        {"results": [{"feature_code": "PPL"}]},
+        {"results": [town(name=5)]},
+        {"results": [town(name="\ud800")]},
+        {"results": [town(lat=float("nan"))]},
+        {"results": [town(lat="39.7")]},
+    ],
+)
+def test_an_odd_backup_answer_is_a_clean_error_and_isnt_kept(monkeypatch, payload):
+    replies = [json.dumps(payload), json.dumps({"results": [town()]})]
+    two_services(
+        monkeypatch, refuse_connection, lambda: httpx.Response(200, content=replies.pop(0))
+    )
+    status, body = get("geocode", q="denver")
+    assert (status, body["error"]["code"]) == (502, "upstream")
+    assert get("geocode", q="denver")[1]["places"][0]["label"] == "Denver, Colorado"
+
+
+def test_one_visitors_used_up_share_doesnt_refuse_another(monkeypatch):
+    """Even when both ask for the same place at the same moment."""
+    monkeypatch.setattr(limits, "WEATHER_SHARE", ((60.0, 1),))
+    limits._spent.append((limits.time.monotonic(), "greedy", 1))
+    failing, both_asked = threading.Event(), threading.Event()
+
+    def refuse_slowly():
+        failing.set()
+        both_asked.wait(5)
+        refuse_connection()
+
+    two_services(
+        monkeypatch, refuse_slowly, lambda: httpx.Response(200, json={"results": [town()]})
+    )
+    with ThreadPoolExecutor(2) as pool:
+        greedy = pool.submit(geocoding.search, "denver", "greedy")
+        failing.wait(5)
+        other = pool.submit(geocoding.search, "denver", "someone else")
+        wait_until(lambda: limits._searches.total() == 2)
+        both_asked.set()
+    assert (greedy.exception().code, greedy.exception().status) == ("rate_limited", 429)
+    assert other.result()[0]["label"] == "Denver, Colorado"
+
+
+def test_an_address_the_backup_doesnt_know_isnt_remembered_as_missing(monkeypatch):
+    two_services(monkeypatch, refuse_connection, lambda: httpx.Response(200, json={}))
+    assert get("geocode", q="1600 main st, dallas") == (200, {"places": []})
+    caches["places"].delete(geocoding.RESTING)
+    address = {**PLACE, "properties": {"countrycode": "US", "street": "Main Street"}}
+    answer(monkeypatch, httpx.Response(200, json={"features": [address]}))
+    assert get("geocode", q="1600 main st, dallas")[1]["places"][0]["label"] == "Main Street"
+
+
+def test_a_late_backup_answer_doesnt_replace_photons(monkeypatch):
+    def reply():
+        caches["places"].set(b"denver".hex(), ["Photon's"])  # another visitor's search, meanwhile
+        return httpx.Response(200, json={"results": [town()]})
+
+    two_services(monkeypatch, refuse_connection, reply)
+    assert get("geocode", q="denver")[1]["places"][0]["label"] == "Denver, Colorado"
+    assert get("geocode", q="denver")[1]["places"] == ["Photon's"]
+
+
+def test_our_own_search_limit_isnt_passed_on_to_the_backup(monkeypatch):
+    monkeypatch.setattr(limits, "SEARCHES_A_MINUTE", 0)
+    limits._photon.append(limits.time.monotonic())
+    status, body = get("geocode", q="denver")
+    assert (status, body["error"]["code"]) == (503, "busy")
 
 
 def test_the_same_search_at_the_same_time_is_sent_once(monkeypatch):
@@ -329,9 +501,10 @@ def test_known_places_are_answered_even_when_searches_are_full(monkeypatch):
 
 @pytest.mark.parametrize("status_code", [502, 408])
 def test_upstream_down_is_a_clean_error(monkeypatch, status_code):
-    answer(monkeypatch, httpx.Response(status_code), httpx.Response(status_code))
+    answer(monkeypatch, *[httpx.Response(status_code)] * 4)  # both services, twice each
     status, body = get("geocode", q="denver")
     assert (status, body["error"]["code"]) == (503, "upstream")
+    assert body["error"]["message"].startswith("Place search isn't working right now.")
 
 
 def test_too_many_trips_are_throttled(upstream, monkeypatch):

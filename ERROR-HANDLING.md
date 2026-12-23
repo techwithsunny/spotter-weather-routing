@@ -26,6 +26,9 @@ Every API error has the same shape:
   error or a 5xx answer, and gives up when the time is over: 40 seconds for a trip, 8 for a place search. It doesn't retry a 429.
 - Routing leaves the last 15 of those seconds for the forecast.
 - If one routing provider fails, the next one is tried. The error is only shown when all have failed.
+- If Photon fails, place search asks Open-Meteo instead, and leaves Photon alone for 5 minutes, or for
+  as long as a 429 asks. Photon gets the first 4 of the 8 seconds, so a hang still leaves time for the
+  backup. The error is only shown when both have failed. A `busy` refusal isn't passed to the backup.
 - Weather has no second provider, so its failure is shown. The app never makes up weather to fill a
   gap. The simulated storm only runs when the visitor turns it on.
 - Hours past the end of the forecast are "unknown" and count as severe when ranking.

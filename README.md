@@ -107,6 +107,8 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 ## Limits
 
 - Places are limited to the lower 48 states, and departures to the next 10 days.
+- When Photon can't be reached, place search uses Open-Meteo for a while. That finds towns but not
+  street addresses, and it needs a comma before the state, as in "Chicago, IL".
 - Without a TomTom key, trips over 1,500 km (930 miles) are too long for the free truck router. They
   use a car profile with speeds capped at 65 mph, and the app says so. Bridge heights and weight
   limits aren't checked on those.
@@ -121,7 +123,7 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 
 ## Tests
 
-`make check` runs 263 backend tests and 51 frontend tests, along with linting, type checks and the
+`make check` runs 281 backend tests and 51 frontend tests, along with linting, type checks and the
 production build. Tests never use the internet. Provider tests run on recorded answers from Valhalla,
 OSRM and Open-Meteo.
 
@@ -132,8 +134,10 @@ iPhone simulator.
 
 Routes: [Valhalla](https://github.com/valhalla/valhalla) hosted by FOSSGIS, and
 [OSRM](https://project-osrm.org). Weather: [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Place
-search: [Photon](https://photon.komoot.io). Map: [OpenFreeMap](https://openfreemap.org), data from
-OpenStreetMap contributors.
+search: [Photon](https://photon.komoot.io), with
+[Open-Meteo's place search](https://open-meteo.com/en/docs/geocoding-api) as the backup, data from
+[GeoNames](https://www.geonames.org) (CC BY 4.0). Map: [OpenFreeMap](https://openfreemap.org), data
+from OpenStreetMap contributors.
 
 ## Documents
 
