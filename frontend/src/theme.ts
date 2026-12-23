@@ -27,16 +27,28 @@ export const theme = createTheme({
   components: {
     MuiCssBaseline: {
       styleOverrides: {
+        // The map fills the window, and panels scroll inside it.
+        'html, body': { height: '100%', overflow: 'hidden', overscrollBehavior: 'none' },
         body: { fontVariantNumeric: 'tabular-nums' },
         '::selection': { background: '#0b5566', color: '#ffffff' },
       },
     },
     MuiButtonBase: {
+      defaultProps: { disableRipple: true },
       styleOverrides: {
-        root: { '&:focus-visible': { outline: '3px solid #0b5566', outlineOffset: 2 } },
+        // Everything that can be pressed gives a little, the moment it's touched.
+        root: {
+          transition: 'transform 120ms ease-out, background-color 150ms, box-shadow 150ms',
+          '&:active': { transform: 'scale(0.97)' },
+          '@media (prefers-reduced-motion: reduce)': { '&:active': { transform: 'none' } },
+          '&:focus-visible': { outline: '3px solid #0b5566', outlineOffset: 2 },
+        },
       },
     },
-    MuiButton: { defaultProps: { disableElevation: true } },
+    MuiButton: {
+      defaultProps: { disableElevation: true },
+      styleOverrides: { root: { whiteSpace: 'nowrap' } },
+    },
     MuiTooltip: { styleOverrides: { tooltip: { fontSize: '0.8125rem' } } },
     MuiTableCell: { styleOverrides: { root: { padding: '8px 8px', fontSize: '0.875rem' } } },
   },

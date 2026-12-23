@@ -73,17 +73,16 @@ Calls to a provider are spaced within one server process, not across several.
 
 | Budget | Measured |
 |---|---|
-| Slider near 60 frames a second | 60 fps playing and dragging on a 60 Hz screen. With the CPU slowed 6x on a 120 Hz screen: 82 fps playing, 120 fps dragging |
-| A frame never takes long enough to notice | Worst frame 16.8 ms, or 24.2 ms with the CPU slowed 6x |
+| Slider near 60 frames a second | 60 fps playing and dragging on a 60 Hz screen, also with the CPU slowed 6x, and at phone size with it slowed 4x |
+| A frame never takes long enough to notice | Worst frame 16.8 ms while playing or dragging. The phone's panel had one of 167 ms with the CPU slowed 4x |
 | At most 300 weather points for checkpoints and 180 for the heatmap | Enforced in code |
 | Heatmap in one response | About 125 to 156 KB before compression on the test trips |
 
-Frame rates are from the production build at 1440 x 900 on an Apple M5 Pro. They were taken before the
-heatmap's color step was last changed. Plan time depends on the upstream services: local runs took 0.2
+Frame rates are from the production build in Chrome on an Apple M5 Pro. Plan time depends on the upstream services: local runs took 0.2
 to 6 seconds, and 10 seconds once on a cold New York to Los Angeles trip at 10 mile spacing. On the live site that
 trip took 23.5 seconds cold, and 13.4 seconds for another departure.
 
-The JavaScript is about 1.6 MB, or 465 KB gzipped. The map is a separate file of 273 KB gzipped, so
+The JavaScript is about 1.7 MB, or 483 KB gzipped. The map is a separate file of 275 KB gzipped, so
 the form shows without waiting for it.
 
 ## Deployment

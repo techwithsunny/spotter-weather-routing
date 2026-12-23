@@ -29,42 +29,56 @@ interface Props {
   onChange: (layer: LayerName | null) => void
 }
 
+/** Which weather the map shows, with its color key in one row. */
 export function HeatControls({ layer, scales, status, loading, onRetry, onChange }: Props) {
   const unit = LAYERS.find((item) => item.value === layer)?.unit
   const edges = layer && layer !== 'risk' ? scales?.[layer] : undefined
   return (
     <Box
       sx={{
-        position: 'absolute',
-        top: 12,
-        left: 12,
-        maxWidth: 'calc(100% - 76px)',
-        p: 1,
-        borderRadius: 1.25,
+        p: 0.5,
+        borderRadius: 1.75,
         bgcolor: 'background.paper',
         boxShadow: '0 3px 14px rgb(5 63 76 / 0.18)',
       }}
     >
       <ToggleButtonGroup
         exclusive
+        fullWidth
         size="small"
         color="primary"
         value={layer}
         aria-label="Weather on the map"
         onChange={(_, next) => onChange(next)}
+        sx={{ gap: 0.5 }}
       >
         {LAYERS.map((item) => (
           <ToggleButton
             key={item.value}
             value={item.value}
-            sx={{ px: 1.5, textTransform: 'none', fontSize: '0.9375rem' }}
+            sx={{
+              height: 36,
+              border: 0,
+              '&&': { borderRadius: 1.25, m: 0 },
+              textTransform: 'none',
+              fontSize: '0.9375rem',
+              fontWeight: 600,
+              color: 'text.secondary',
+              '&&.Mui-selected, &&.Mui-selected:hover': {
+                bgcolor: 'primary.main',
+                color: '#ffffff',
+              },
+            }}
           >
             {item.label}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
       {status ? (
-        <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1, px: 0.5 }}>
+        <Box
+          role="status"
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 28, px: 0.75 }}
+        >
           {loading && <CircularProgress size={14} aria-hidden="true" />}
           <Typography variant="caption">{status}</Typography>
           {onRetry && (
@@ -77,28 +91,43 @@ export function HeatControls({ layer, scales, status, loading, onRetry, onChange
         layer && (
           <Box
             component="ul"
-            aria-label="Color key"
-            sx={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', m: 0, mt: 1, p: 0, px: 0.5 }}
+            aria-label={unit ? `Color key, ${unit}` : 'Color key'}
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(5, 1fr)',
+              gap: '2px',
+              m: 0,
+              mt: 0.5,
+              p: 0,
+            }}
           >
             {TIERS.map((tier, i) => (
               <Typography
                 key={tier}
                 component="li"
                 variant="caption"
-                sx={{ display: 'flex', alignItems: 'center', gap: 0.5, listStyle: 'none' }}
+                sx={{
+                  listStyle: 'none',
+                  textAlign: 'center',
+                  whiteSpace: 'nowrap',
+                  fontSize: '0.75rem',
+                  lineHeight: 1.3,
+                }}
               >
                 <Box
                   component="span"
-                  sx={{ width: 12, height: 12, borderRadius: '2px', bgcolor: RISK[tier].color }}
+                  sx={{
+                    display: 'block',
+                    height: 5,
+                    mb: '2px',
+                    borderRadius: '2px',
+                    bgcolor: RISK[tier].color,
+                  }}
                 />
                 {edges ? range(i, edges, layer === 'wind') : RISK[tier].label}
+                {i === 0 && unit && ` ${unit}`}
               </Typography>
             ))}
-            {unit && (
-              <Typography component="li" variant="caption" sx={{ listStyle: 'none' }}>
-                {unit}
-              </Typography>
-            )}
           </Box>
         )
       )}

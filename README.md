@@ -5,12 +5,16 @@ checkpoint, reads the forecast for that place at that time, and recommends a rou
 
 **Live app: https://haulcast-six.vercel.app**
 
+![Haulcast on a computer and at phone size, showing the simulated storm](docs/images/haulcast.jpg)
+
 To see every risk level at once, open the app and pick "Simulated storm, heavy load". That weather is
 made up and labelled as such. Everything else uses live forecasts.
 
 ## What it does
 
 - Up to three routes with travel time, distance, average risk and miles at each risk level.
+- The answer first: which route to take and why, over a map that fills the screen. On a phone it's a
+  panel you drag up or fold away, with everything important in reach of a thumb.
 - Checkpoints every 10, 25 or 50 miles, each with its ETA in local time, wind, rain, snow, risk level
   and the reason for it.
 - A recommendation that names the rule that decided it, or "Don't depart at this time" when every
@@ -18,7 +22,8 @@ made up and labelled as such. Everything else uses live forecasts.
 - A heatmap around the routes for risk, wind, rain or snow, with a 0 to 48 hour slider and a play
   button. The truck moves along the selected route with the slider.
 - "Leave later" scores the same routes for departures up to 24 hours later.
-- Picking a checkpoint moves the map, the clock and the truck to it, and you can step to the next.
+- A chart of the wind, rain or snow along the road. Slide along it and the truck, the clock and the
+  readings follow.
 - The trip lives in the page's address, so refresh, Back and a copied link all bring it back.
 
 ## Run it
@@ -82,15 +87,17 @@ MapLibre's built-in heatmap layer shows how dense points are, not what they meas
 are drawn on a small canvas over the map. All 48 hours arrive in one response. Moving the slider
 only repaints that canvas and moves the truck, and React re-renders the timeline and nothing else.
 
-Measured at 1440 x 900 on an Apple M5 Pro, 4 to 5 seconds each. The last two rows are the live site.
-The first two were taken on an earlier build:
+Measured on the production build in Chrome on an Apple M5 Pro, 4 seconds each, on a 60 Hz screen. A
+new frame is due every 16.7 ms:
 
-| | Playing | Dragging |
+| | Playing | Dragging the slider |
 |---|---|---|
-| 60 Hz screen | 60 fps, worst frame 16.8 ms | 60 fps, worst frame 16.8 ms |
-| 2x pixels, CPU slowed 6x, 120 Hz | 82 fps, worst frame 24.2 ms | 120 fps, worst frame 17.1 ms |
-| Live site, 120 Hz | 120 fps, worst frame 9.4 ms | 120 fps, worst frame 9.4 ms |
-| Live site, frame cap lifted | 410 fps, worst frame 5.5 ms | 442 fps, worst frame 18.0 ms |
+| Computer, 1440 x 900 | 60 fps, worst frame 16.8 ms | 60 fps, worst frame 16.8 ms |
+| Computer, 2x pixels, CPU slowed 6x | 60 fps, worst frame 16.8 ms | 60 fps, worst frame 16.8 ms |
+| Phone size, 3x pixels, CPU slowed 4x | 60 fps, worst frame 16.8 ms | 60 fps, worst frame 16.8 ms |
+
+The phone's panel moves at 60 fps too. With the CPU slowed 4x it drops one longer frame (167 ms) when
+it opens or closes. These are phone sizes on a computer, not a real phone.
 
 Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in before judging this.
 
@@ -123,7 +130,7 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 
 ## Tests
 
-`make check` runs 281 backend tests and 51 frontend tests, along with linting, type checks and the
+`make check` runs 281 backend tests and 58 frontend tests, along with linting, type checks and the
 production build. Tests never use the internet. Provider tests run on recorded answers from Valhalla,
 OSRM and Open-Meteo.
 

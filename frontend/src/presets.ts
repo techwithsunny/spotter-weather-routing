@@ -35,22 +35,28 @@ export const DEFAULT_TRIP: Choice = {
 export const PRESETS: { name: string; detail: string; trip: Choice }[] = [
   {
     name: 'Simulated storm, heavy load',
-    detail: 'Cheyenne to Salt Lake City with 42,000 lb. Shows every risk level and the load rules.',
+    detail: 'Every risk level, and the load rules',
     trip: { ...DEFAULT_TRIP, simulate: true },
   },
   {
     name: 'Wyoming wind country',
-    detail: 'The same trip on the live forecast. I-80 here is known for strong winter wind.',
+    detail: 'The same trip on the live forecast',
     trip: DEFAULT_TRIP,
   },
   {
     name: 'Short haul',
-    detail: 'Chicago to Milwaukee with 20,000 lb, checked every 10 miles.',
+    detail: 'Chicago to Milwaukee, 20,000 lb',
     trip: { origin: CHICAGO, destination: MILWAUKEE, loadLb: '20000', intervalMi: 10 },
   },
   {
     name: 'Coast to coast',
-    detail: 'New York to Los Angeles with 35,000 lb, with required rest, checked every 50 miles.',
-    trip: { origin: NEW_YORK, destination: LOS_ANGELES, loadLb: '35000', intervalMi: 50, rest: true },
+    detail: 'New York to Los Angeles, with rest',
+    trip: {
+      origin: NEW_YORK,
+      destination: LOS_ANGELES,
+      loadLb: '35000',
+      intervalMi: 50,
+      rest: true,
+    },
   },
 ]

@@ -32,7 +32,9 @@ function readPlace(query: URLSearchParams, key: 'from' | 'to'): Place | null {
   } catch {
     return null
   }
-  return { label, lat: Number(at[1]), lon: Number(at[2]), timezone }
+  const [lat, lon] = [Number(at[1]), Number(at[2])]
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null // the map refuses to draw these
+  return { label, lat, lon, timezone }
 }
 
 /** Read back as UTC, because Date.parse turns 29 February 2026 into 1 March. */

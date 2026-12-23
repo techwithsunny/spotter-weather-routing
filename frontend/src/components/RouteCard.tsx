@@ -16,8 +16,33 @@ interface Props {
   onPoint: (pointing: boolean) => void
 }
 
+/** Miles at each risk level, worst first. */
+export function RiskMiles({ route }: { route: RouteOption }) {
+  return (
+    <Box
+      component="ul"
+      aria-label="Miles at each risk level"
+      sx={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px', m: 0, p: 0 }}
+    >
+      {WORST_FIRST.filter((risk) => route.miles_by_risk[risk] > 0).map((risk) => (
+        <Typography
+          key={risk}
+          component="li"
+          variant="body2"
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.75, listStyle: 'none' }}
+        >
+          <Box
+            component="span"
+            sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: RISK[risk].color }}
+          />
+          {RISK[risk].label} {Math.max(1, Math.round(route.miles_by_risk[risk]))} mi
+        </Typography>
+      ))}
+    </Box>
+  )
+}
+
 export function RouteCard({ route, longest, selected, tag, onSelect, onPoint }: Props) {
-  const tiers = WORST_FIRST.filter((risk) => route.miles_by_risk[risk] > 0)
   return (
     <ButtonBase
       onClick={onSelect}
@@ -30,8 +55,8 @@ export function RouteCard({ route, longest, selected, tag, onSelect, onPoint }: 
         display: 'block',
         width: '100%',
         textAlign: 'left',
-        p: 1.75,
-        borderRadius: 1,
+        p: 1.5,
+        borderRadius: 1.25,
         bgcolor: selected ? '#f0f6f7' : 'background.paper',
         boxShadow: (t) =>
           selected ? `0 0 0 2px ${t.palette.primary.main}` : `0 0 0 1px ${t.palette.divider}`,
@@ -67,7 +92,7 @@ export function RouteCard({ route, longest, selected, tag, onSelect, onPoint }: 
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mt: 1, mb: 1 }}>
-        <Typography component="span" sx={{ fontSize: '1.375rem', fontWeight: 600, lineHeight: 1.2 }}>
+        <Typography component="span" sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.2 }}>
           {duration(route.elapsed_s)}
         </Typography>
         <Typography component="span" variant="body2" color="text.secondary">
@@ -80,25 +105,8 @@ export function RouteCard({ route, longest, selected, tag, onSelect, onPoint }: 
 
       <RiskStrip route={route} longest={longest} />
 
-      <Box
-        component="ul"
-        aria-label="Miles at each risk level"
-        sx={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px', m: 0, mt: 1, p: 0 }}
-      >
-        {tiers.map((risk) => (
-          <Typography
-            key={risk}
-            component="li"
-            variant="body2"
-            sx={{ display: 'flex', alignItems: 'center', gap: 0.75, listStyle: 'none' }}
-          >
-            <Box
-              component="span"
-              sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: RISK[risk].color }}
-            />
-            {RISK[risk].label} {Math.max(1, Math.round(route.miles_by_risk[risk]))} mi
-          </Typography>
-        ))}
+      <Box sx={{ mt: 1 }}>
+        <RiskMiles route={route} />
       </Box>
     </ButtonBase>
   )

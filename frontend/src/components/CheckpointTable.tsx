@@ -14,10 +14,12 @@ import { RiskBadge } from './RiskBadge'
 interface Props {
   route: RouteOption
   checkpoint: number | null
+  /** Scrolls inside its own box. Otherwise it scrolls with whatever holds it. */
+  boxed: boolean
   onSelect: (index: number) => void
 }
 
-export function CheckpointTable({ route, checkpoint, onSelect }: Props) {
+export function CheckpointTable({ route, checkpoint, boxed, onSelect }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const active = useRef<HTMLTableRowElement>(null)
   useEffect(() => {
@@ -33,7 +35,18 @@ export function CheckpointTable({ route, checkpoint, onSelect }: Props) {
   return (
     <TableContainer
       ref={box}
-      sx={{ position: 'relative', maxHeight: { xs: 420, md: 'max(320px, 56dvh)' }, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+      sx={{
+        position: 'relative',
+        ...(boxed
+          ? {
+              maxHeight: 'max(280px, 44dvh)',
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 1.25,
+            }
+          : { overflow: 'visible', '& .MuiTableCell-root': { px: 0.625 } }),
+      }}
+    >
       <Table stickyHeader size="small" aria-label={`Checkpoints on route ${route.id}`}>
         <TableHead>
           <TableRow>
