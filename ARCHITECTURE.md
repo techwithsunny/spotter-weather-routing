@@ -29,7 +29,7 @@ saved state, so any request can be answered by any server.
 | `heatmap.py` | The grid around the routes, and its 49 hourly frames | no |
 | `weather.py` | Open-Meteo requests, units, cache | yes |
 | `routing/` | One file per provider, plus the search for distinct routes | yes |
-| `geocoding.py` | Place search and time zones | yes |
+| `geocoding.py` | Place search, with a backup, and time zones | yes |
 | `http.py` | The one function that calls other services: timeout, retry, error mapping | yes |
 | `simulation.py` | The labelled demo storm | no |
 | `service.py` | Joins the steps above | |

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from rest_framework import serializers
 
 from .geo import LatLon, miles_between
-from .geocoding import timezone_at
+from .geocoding import in_lower_48, timezone_at
 from .service import MAX_DAYS_AHEAD, Trip
 
 
@@ -22,8 +22,7 @@ class LatLonField(serializers.Field):
             lat, lon = (float(part) for part in str(data).split(","))
         except ValueError:
             self.fail("format")
-        # Written so that nan fails too.
-        if not (24.4 <= lat <= 49.4 and -125 <= lon <= -66.9):
+        if not in_lower_48(lat, lon):
             self.fail("outside")
         return round(lat, 5), round(lon, 5)
 
