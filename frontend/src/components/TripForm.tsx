@@ -1,7 +1,9 @@
+import ExpandMore from '@mui/icons-material/ExpandMore'
 import SwapVert from '@mui/icons-material/SwapVert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Chip from '@mui/material/Chip'
+import ButtonBase from '@mui/material/ButtonBase'
+import Collapse from '@mui/material/Collapse'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
@@ -40,10 +42,12 @@ interface Props {
   initial: Draft
   busy: boolean
   errors: Record<string, string>
+  /** Something was entered. The map shows the places before anything is planned. */
+  onChange: (draft: Draft) => void
   onSubmit: (trip: Trip) => void
 }
 
-export function TripForm({ initial, busy, errors, onSubmit }: Props) {
+export function TripForm({ initial, busy, errors, onChange, onSubmit }: Props) {
   const [draft, setDraft] = useState(initial)
   // Kept as typed until the field loses focus. Adding commas mid-edit once turned 42,000 into 45.
   const [weight, setWeight] = useState(withCommas(initial.loadLb))
@@ -61,12 +65,14 @@ export function TripForm({ initial, busy, errors, onSubmit }: Props) {
       next.depart = localInput(nextQuarterHour(), zone)
     }
     setDraft(next)
+    onChange(next)
     const settled = Object.keys(changes).flatMap((key) => SETTLES[key as keyof Draft] ?? [])
     setProblem((current) =>
       Object.fromEntries(Object.entries(current).filter(([field]) => !settled.includes(field))),
     )
   }
   const [opened] = useState(Date.now)
+  const [more, setMore] = useState(false)
   const zone = draft.origin?.timezone
 
   const submit = (event: FormEvent) => {
@@ -87,8 +93,15 @@ export function TripForm({ initial, busy, errors, onSubmit }: Props) {
   }
 
   return (
-    <Box component="form" onSubmit={submit} noValidate sx={{ display: 'grid', gap: 2 }}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 1, alignItems: 'center' }}>
+    <Box component="form" onSubmit={submit} noValidate sx={{ display: 'grid', gap: 1.5 }}>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr) auto',
+          gap: 0.5,
+          alignItems: 'center',
+        }}
+      >
         <Box sx={{ display: 'grid', gap: 1.5 }}>
           <PlaceField
             label="From"
@@ -116,30 +129,37 @@ export function TripForm({ initial, busy, errors, onSubmit }: Props) {
         </Tooltip>
       </Box>
 
-      <TextField
-        type="datetime-local"
-        label="Departure"
-        value={draft.depart}
-        onChange={(event) => change({ depart: event.target.value })}
-        error={Boolean(problem.depart)}
-        helperText={
-          problem.depart ??
-          (zone
-            ? `Local time where the trip starts (${zoneName(zone, fromLocalInput(draft.depart, zone) || opened)}).`
-            : 'Local time where the trip starts.')
-        }
-        slotProps={{
-          inputLabel: { shrink: true },
-          htmlInput: zone && {
-            min: localInput(opened, zone),
-            max: localInput(opened + MAX_DAYS_AHEAD * 86_400_000, zone),
-          },
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1.65fr) minmax(0, 1fr)',
+          gap: 1.5,
+          alignItems: 'start',
+          '@media (max-width: 359px)': { gridTemplateColumns: '1fr' },
         }}
-      />
-
-      <Box>
+      >
         <TextField
-          fullWidth
+          type="datetime-local"
+          label="Departure"
+          value={draft.depart}
+          onChange={(event) => change({ depart: event.target.value })}
+          error={Boolean(problem.depart)}
+          helperText={
+            problem.depart ??
+            (zone
+              ? `Local time at the start (${zoneName(zone, fromLocalInput(draft.depart, zone) || opened)})`
+              : 'Local time at the start')
+          }
+          slotProps={{
+            inputLabel: { shrink: true },
+            htmlInput: zone && {
+              min: localInput(opened, zone),
+              max: localInput(opened + MAX_DAYS_AHEAD * 86_400_000, zone),
+            },
+          }}
+          sx={{ '& input': { pr: 1 } }}
+        />
+        <TextField
           label="Load weight"
           value={weight}
           onChange={(event) => {
@@ -155,60 +175,74 @@ export function TripForm({ initial, busy, errors, onSubmit }: Props) {
             input: { endAdornment: <InputAdornment position="end">lb</InputAdornment> },
           }}
         />
-        <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
-          {[20_000, 35_000, 45_000].map((pounds) => (
-            <Chip
-              key={pounds}
-              label={pounds.toLocaleString('en-US')}
-              variant={Number(draft.loadLb) === pounds ? 'filled' : 'outlined'}
-              color={Number(draft.loadLb) === pounds ? 'primary' : 'default'}
-              onClick={() => {
-                setWeight(withCommas(String(pounds)))
-                change({ loadLb: String(pounds) })
-              }}
-            />
-          ))}
-        </Box>
       </Box>
 
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-        <Typography id="spacing" variant="body2">
-          Check the weather every
-        </Typography>
-        <ToggleButtonGroup
-          exclusive
-          size="small"
-          color="primary"
-          value={draft.intervalMi}
-          aria-labelledby="spacing"
-          onChange={(_, intervalMi) => intervalMi && change({ intervalMi })}
+      <Box>
+        <ButtonBase
+          aria-expanded={more}
+          aria-controls="more-options"
+          onClick={() => setMore(!more)}
+          sx={{ width: '100%', minHeight: 44, gap: 1, textAlign: 'left', borderRadius: 1 }}
         >
-          {([10, 25, 50] as const).map((miles) => (
-            <ToggleButton key={miles} value={miles} sx={{ px: 1.5, textTransform: 'none' }}>
-              {miles} mi
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+          <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="span" variant="body2" sx={{ display: 'block', fontWeight: 600 }}>
+              More options
+            </Typography>
+            <Typography
+              component="span"
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block' }}
+            >
+              Weather every {draft.intervalMi} mi, {draft.rest ? 'with rest' : 'no rest'},{' '}
+              {draft.simulate ? 'simulated storm' : 'live forecast'}
+            </Typography>
+          </Box>
+          <ExpandMore
+            sx={{ transition: 'transform 200ms', transform: more ? 'rotate(180deg)' : 'none' }}
+          />
+        </ButtonBase>
+        <Collapse in={more} id="more-options">
+          <Box
+            sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
+          >
+            <Typography id="spacing" variant="body2">
+              Check the weather every
+            </Typography>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              color="primary"
+              value={draft.intervalMi}
+              aria-labelledby="spacing"
+              onChange={(_, intervalMi) => intervalMi && change({ intervalMi })}
+            >
+              {([10, 25, 50] as const).map((miles) => (
+                <ToggleButton key={miles} value={miles} sx={{ px: 1.5, textTransform: 'none' }}>
+                  {miles} mi
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Box>
+
+          <Box sx={{ display: 'grid' }}>
+            <FormControlLabel
+              control={<Switch checked={draft.rest} onChange={(_, rest) => change({ rest })} />}
+              label="Add required rest (10 h off after 11 h driving)"
+              slotProps={{ typography: { variant: 'body2' } }}
+            />
+            <FormControlLabel
+              control={
+                <Switch checked={draft.simulate} onChange={(_, simulate) => change({ simulate })} />
+              }
+              label="Use a simulated storm instead of the forecast"
+              slotProps={{ typography: { variant: 'body2' } }}
+            />
+          </Box>
+        </Collapse>
       </Box>
 
-      <Box sx={{ display: 'grid' }}>
-        <FormControlLabel
-          control={
-            <Switch checked={draft.rest} onChange={(_, rest) => change({ rest })} />
-          }
-          label="Add required rest (10 h off after 11 h driving)"
-          slotProps={{ typography: { variant: 'body2' } }}
-        />
-        <FormControlLabel
-          control={
-            <Switch checked={draft.simulate} onChange={(_, simulate) => change({ simulate })} />
-          }
-          label="Use a simulated storm instead of the forecast"
-          slotProps={{ typography: { variant: 'body2' } }}
-        />
-      </Box>
-
-      <Button type="submit" variant="contained" size="large" loading={busy}>
+      <Button type="submit" variant="contained" size="large" loading={busy} sx={{ minHeight: 48 }}>
         Compare routes
       </Button>
     </Box>

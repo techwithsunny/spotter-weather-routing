@@ -36,7 +36,7 @@ means it was clicked through in Chromium and no automated test covers it. "Not v
 | FR-24 | leave no hole where two corridors nearly touch | `test_no_hole_where_two_corridors_nearly_touch` |
 | FR-25 | move the truck with the slider, and hold it still during rest | `the truck follows its track and stands still while the driver rests`, `test_track_stands_still_during_rests` |
 | FR-26 | label simulated weather, and keep the storm in place for a later departure | `test_simulated_storm_shows_every_tier_and_is_labelled`, `test_picking_a_later_departure_keeps_the_simulated_storm_where_it_was` |
-| FR-27 | select routes and checkpoints from the map, the cards and the table | Manual browser check |
+| FR-27 | select routes and checkpoints from the map, the cards, the chart and the table | Checked by script in Chrome |
 | FR-28 | warn when routes come from a car profile, or gross weight passes 80,000 lb | `test_notices_say_what_the_plan_could_not_do` |
 | FR-29 | keep the trip in the page's address, so refresh, Back and a copied link restore it | `a trip survives the trip through a link`, checked by script in Chrome |
 | FR-30 | open the empty form when a link can't be read | `a link with a bad %s opens the empty form` |
@@ -56,11 +56,11 @@ means it was clicked through in Chromium and no automated test covers it. "Not v
 | NFR-8 | retry one transient upstream failure, then fail with a clear error | `test_one_transient_failure_is_retried`, `test_upstream_down_is_a_clean_error`, `test_rate_limit_says_when_to_retry` |
 | NFR-9 | refuse weather in units it didn't ask for | `test_refuses_metric_units` |
 | NFR-10 | recover without a reload after the server comes back | Manual browser check |
-| NFR-11 | fit a 390 pixel wide phone with no sideways scrolling | Manual browser check |
+| NFR-11 | fit phones from 320 pixels wide, upright and sideways, without scrolling the page | Checked by script in Chrome with touch |
 | NFR-12 | meet WCAG AA text contrast | Lighthouse accessibility score of 100 on the live results page, desktop |
-| NFR-13 | work by keyboard, and respect reduced motion | Checked by script in Chrome: checkpoint popups open, close and return focus by keyboard, arrow keys move the slider, and nothing animates under reduced motion until Play is pressed |
+| NFR-13 | work by keyboard, and respect reduced motion | Checked by script in Chrome: arrow keys move the slider and the chart, nothing behind the open panel takes focus, and nothing animates under reduced motion until Play is pressed |
 | NFR-14 | never touch the network in tests | A guard in `backend/tests/conftest.py` |
-| NFR-15 | work in Safari and Firefox | Not verified |
+| NFR-15 | work in Safari and Firefox | Checked by script in Firefox and in Safari's engine. Safari itself was opened on an iPhone simulator, not on a real phone |
 | NFR-16 | keep answering health checks and place search when every trip slot is taken | `test_a_busy_server_refuses_trips_but_still_answers_the_rest`, `test_one_visitor_cannot_take_every_slot` |
 | NFR-17 | give up on a trip's outside calls after 40 seconds | `test_a_trip_stops_calling_out_when_its_time_is_up`, `test_a_slow_trickle_is_given_up_on`, `test_no_part_of_an_answer_can_trickle_past_the_deadline` |
 | NFR-18 | stop before the free weather limits, and keep a share for other visitors | `test_the_shared_weather_limit_frees_up_after_a_minute`, `test_one_visitor_gets_a_share_of_the_weather_limit` |

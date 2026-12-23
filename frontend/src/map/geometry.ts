@@ -37,9 +37,25 @@ export function mileAtHour(route: RouteOption, hour: number) {
   )
 }
 
+/** Hours from the start until the truck drives on past a mile, so after any rest there. */
+export function hourAtMile(route: RouteOption, mile: number) {
+  return interpolate(
+    mile,
+    route.track.map(([, at]) => at),
+    (i) => route.track[i][0] / 3600,
+  )
+}
+
 /** Hours from the start to a checkpoint. */
 export const hoursTo = ({ checkpoints }: RouteOption, index: number) =>
   (Date.parse(checkpoints[index].eta) - Date.parse(checkpoints[0].eta)) / 3_600_000
+
+/** The checkpoint whose stretch of road the truck is on. */
+export function checkpointAt(route: RouteOption, hour: number) {
+  const mile = mileAtHour(route, hour)
+  const index = route.checkpoints.findIndex((point) => mile <= point.to_mi)
+  return index < 0 ? route.checkpoints.length - 1 : index
+}
 
 /** Where to put a route's letter: the sampled point farthest from every other route. */
 export function labelPosition(route: RouteOption, others: RouteOption[]): Position {

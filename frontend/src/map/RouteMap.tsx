@@ -1,4 +1,6 @@
+import ZoomOutMap from '@mui/icons-material/ZoomOutMap'
 import Box from '@mui/material/Box'
+import Fab from '@mui/material/Fab'
 import Typography from '@mui/material/Typography'
 import {
   type CanvasSource,
@@ -11,14 +13,21 @@ import {
 } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Heatmap, LayerName, Plan, RouteOption } from '../api'
+import type { Heatmap, LayerName, Place, Plan, RouteOption } from '../api'
 import { CheckpointDetail } from '../components/CheckpointDetail'
-import type { HourStore } from '../hourStore'
-import { labelPosition, mileAtHour, positionAtMile } from './geometry'
+import { type HourStore, LAST_HOUR } from '../hourStore'
+import { hoursTo, labelPosition, mileAtHour, positionAtMile } from './geometry'
 import { HeatRenderer } from './heatRenderer'
-import { addHeat, addTripLayers, removeHeat, setTripData, showPointed, showSelected } from './layers'
+import {
+  addHeat,
+  addTripLayers,
+  removeHeat,
+  setTripData,
+  showPointed,
+  showSelected,
+} from './layers'
 import './map.css'
 
 setWorkerUrl(workerUrl) // Vite moves the file, so MapLibre can't find it on its own
@@ -27,8 +36,25 @@ const STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const TRUCK =
   '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M20 8h-3V4H3a2 2 0 0 0-2 2v11h2a3 3 0 0 0 6 0h6a3 3 0 0 0 6 0h2v-5l-3-4ZM6 18.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm13.5-9 1.96 2.5H17V9.5h2.5ZM18 18.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg>'
 
+/** How much of the map the panels and bars cover on each side, in pixels. */
+export interface Inset {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
 interface Props {
   plan?: Plan
+  /** Shown until there is a plan, so the map answers while the trip is still being typed. */
+  origin?: Place | null
+  destination?: Place | null
+  waiting: boolean
+  /** The panel is open over all of it, so nothing in here can be reached. */
+  covered: boolean
+  inset: Inset
+  /** Opens a chosen checkpoint in a popup. A phone shows it in the panel. */
+  popups: boolean
   heatmap?: Heatmap
   layer: LayerName | null
   hours: HourStore
@@ -41,10 +67,19 @@ interface Props {
 
 export function RouteMap(props: Props) {
   const { plan, heatmap, layer, hours, selected, pointed, checkpoint } = props
+  const { origin, destination, waiting, covered, popups } = props
+  const { top, right, bottom, left } = props.inset
   const container = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibreMap | null>(null)
   const [canDraw] = useState(() => Boolean(document.createElement('canvas').getContext('webgl2')))
   const [offline, setOffline] = useState(false)
+  /** The map stays where the user put it, until they ask for all of it again. */
+  const [moved, setMoved] = useState(false)
+  const [drawn, setDrawn] = useState(plan)
+  if (plan !== drawn) {
+    setDrawn(plan)
+    setMoved(false)
+  }
   const [popupBody] = useState(() => document.createElement('div'))
   const handlers = useRef(props)
   useEffect(() => {
@@ -58,13 +93,15 @@ export function RouteMap(props: Props) {
       style: STYLE,
       bounds: [-124, 25, -67, 49],
       fitBoundsOptions: { padding: 20 },
-      attributionControl: { compact: false },
-      cooperativeGestures: matchMedia('(pointer: coarse)').matches,
+      attributionControl: {}, // folds itself away on a narrow screen
       dragRotate: false,
       pitchWithRotate: false,
     })
     instance.touchZoomRotate.disableRotation()
     instance.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    instance.on('movestart', (event) => {
+      if ('originalEvent' in event && event.originalEvent) setMoved(true)
+    })
     instance.on('load', () => {
       addTripLayers(instance)
       setMap(instance)
@@ -121,24 +158,70 @@ export function RouteMap(props: Props) {
     }
   }, [canDraw])
 
-  // New plan: draw it and bring it into view. While one loads, the last trip comes off the map.
+  // New plan: draw it. While one loads, the last trip comes off the map.
   useEffect(() => {
     if (!map) return
     setTripData(map, plan?.routes ?? [])
     if (!plan) return
-    const bounds = new LngLatBounds()
-    for (const route of plan.routes) for (const point of route.geometry) bounds.extend(point)
-    const { clientWidth, clientHeight } = map.getContainer()
-    const roomy = clientWidth > 700
-    // On a phone the color key wraps to two lines and would cover the northern route.
-    const key = Math.min(130, clientHeight / 2)
-    map.fitBounds(bounds, {
-      padding: roomy
-        ? { top: 70, right: 60, bottom: 60, left: 60 }
-        : { top: key, right: 36, bottom: 36, left: 36 },
-      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900,
-    })
+    // On a narrow screen the credits have been read by now, and would cover a route. They fold into
+    // their button, as they also do when the map is moved.
+    const credits = map.getContainer().querySelector('.maplibregl-ctrl-attrib.maplibregl-compact')
+    credits?.classList.remove('maplibregl-compact-show')
+    credits?.removeAttribute('open')
   }, [map, plan])
+
+  // Fit everything into the part of the map that nothing covers, and again when that part changes.
+  useEffect(() => {
+    if (!map || moved) return
+    const points = plan
+      ? plan.routes.flatMap((route) => route.geometry)
+      : origin && destination // one place alone, while the other is being typed, moves nothing
+        ? [origin, destination].map(({ lon, lat }): [number, number] => [lon, lat])
+        : []
+    if (!points.length) return
+    const bounds = new LngLatBounds()
+    for (const point of points) bounds.extend(point)
+    const fit = (duration: number) => {
+      const { clientWidth, clientHeight } = map.getContainer()
+      // On a very short screen, let the panel cover a little rather than shrink the routes to a dot.
+      const below = Math.max(Math.min(bottom, clientHeight - top - 110), 0)
+      const room = clientHeight - top - below
+      const around = Math.min(room / 4, plan ? 32 : 56)
+      const aside = plan ? 32 : 76 // the names on the pins are wide
+      if (around <= 0 || clientWidth - left - right - 2 * aside < 40) return // no room to fit it in
+      map.fitBounds(bounds, {
+        padding: {
+          top: top + around,
+          right: right + aside,
+          bottom: below + around,
+          left: left + aside,
+        },
+        maxZoom: 11,
+        duration,
+      })
+    }
+    // Turning a phone gets here before the map has noticed its new size.
+    const { clientWidth, clientHeight } = map.getContainer()
+    const canvas = map.getCanvas()
+    if (canvas.clientWidth !== clientWidth || canvas.clientHeight !== clientHeight) map.resize()
+    fit(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700)
+    const onResize = () => fit(0)
+    map.on('resize', onResize)
+    return () => void map.off('resize', onResize)
+  }, [map, plan, origin, destination, moved, top, right, bottom, left])
+
+  // The two ends of the trip, until the routes between them are known.
+  useEffect(() => {
+    if (!map || plan) return
+    const markers = [origin, destination].flatMap((place) => {
+      if (!place) return []
+      const element = document.createElement('div')
+      element.className = waiting ? 'pin waiting' : 'pin'
+      element.textContent = place.label.split(',')[0]
+      return new Marker({ element, anchor: 'bottom' }).setLngLat([place.lon, place.lat]).addTo(map)
+    })
+    return () => markers.forEach((marker) => marker.remove())
+  }, [map, plan, origin, destination, waiting])
 
   useEffect(() => {
     if (map && selected) showSelected(map, selected.id)
@@ -218,7 +301,7 @@ export function RouteMap(props: Props) {
   }, [map, selected, hours])
 
   const point = checkpoint === null ? undefined : selected?.checkpoints[checkpoint]
-  const isOpen = Boolean(point)
+  const isOpen = popups && Boolean(point)
   const popup = useRef<Popup | null>(null)
   const opener = useRef<HTMLElement | null>(null)
 
@@ -248,24 +331,45 @@ export function RouteMap(props: Props) {
   }, [map, isOpen, popupBody])
 
   useEffect(() => {
-    if (!map || !point || !popup.current) return
+    if (!map || !point) return
     const center: [number, number] = [point.lon, point.lat]
-    if (!popupBody.contains(document.activeElement)) {
-      opener.current = document.activeElement as HTMLElement | null
+    if (popup.current) {
+      if (!popupBody.contains(document.activeElement)) {
+        opener.current = document.activeElement as HTMLElement | null
+      }
+      popup.current.setLngLat(center)
+      if (!popup.current.isOpen()) popup.current.addTo(map)
     }
-    popup.current.setLngLat(center)
-    if (!popup.current.isOpen()) popup.current.addTo(map)
 
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (map.getContainer().clientWidth < 600) {
-      // On a phone the table is a long way below the map, and the popup needs the space under the
-      // controls to itself.
-      map.getContainer().scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' })
-      map.easeTo({ center, offset: [0, Math.min(168, map.getContainer().clientHeight * 0.36)], animate: !still })
-    } else if (!map.getBounds().contains(center)) {
-      map.easeTo({ center, animate: !still })
+    // Leave the map alone unless the stop is out of sight or behind a panel.
+    const { clientWidth, clientHeight } = map.getContainer()
+    const { x, y } = map.project(center)
+    const aside = popups ? 166 : 16 // a popup is 300 wide, and opens above its stop
+    if (
+      x < left + aside ||
+      x > clientWidth - right - aside ||
+      y < (popups ? 230 : top + 16) ||
+      y > clientHeight - bottom - 16
+    ) {
+      map.easeTo({
+        center,
+        offset: [(left - right) / 2, (top - bottom) / 2],
+        animate: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+      })
     }
-  }, [map, point, popupBody])
+    // Only when another stop is picked. A panel that opens or closes doesn't move the map again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, point, popupBody, isOpen])
+
+  // The truck stands at a picked stop, except past the last hour the map can show.
+  const beyond = point && selected && hoursTo(selected, checkpoint!) > LAST_HOUR
+  useEffect(() => {
+    if (!map || !point || !beyond) return
+    const element = document.createElement('div')
+    element.className = 'stop'
+    const marker = new Marker({ element }).setLngLat([point.lon, point.lat]).addTo(map)
+    return () => void marker.remove()
+  }, [map, point, beyond])
 
   const step = (by: number) => {
     const next = (checkpoint ?? 0) + by
@@ -273,7 +377,11 @@ export function RouteMap(props: Props) {
   }
 
   return (
-    <Box sx={{ position: 'absolute', inset: 0 }}>
+    <Box
+      inert={covered}
+      sx={{ position: 'absolute', inset: 0 }}
+      style={{ '--covered': `${bottom}px` } as CSSProperties}
+    >
       <Box
         ref={container}
         role="region"
@@ -287,14 +395,39 @@ export function RouteMap(props: Props) {
         </Typography>
       )}
       {offline && (
-        <Typography role="status" sx={{ position: 'absolute', inset: 0, p: 4, m: 'auto', height: 80 }}>
-          The map can't load right now. Trying again. The routes and the checkpoint table still work.
+        <Typography
+          role="status"
+          sx={{ position: 'absolute', inset: 0, p: 4, m: 'auto', height: 80 }}
+        >
+          The map can't load right now. Trying again. The routes and the checkpoint table still
+          work.
         </Typography>
       )}
-      {point && selected && createPortal(
-        <CheckpointDetail point={point} onPrevious={step(-1)} onNext={step(1)} />,
-        popupBody,
+      {map && moved && (
+        <Fab
+          size="medium"
+          aria-label={plan ? 'Show all routes' : 'Show the whole trip'}
+          onClick={() => setMoved(false)}
+          sx={{
+            position: 'absolute',
+            zIndex: 2, // under the panel
+            right: 12,
+            bottom: 'calc(var(--covered) + 40px)',
+            color: 'primary.main',
+            bgcolor: 'background.paper',
+            '&:hover': { bgcolor: 'primary.light' },
+          }}
+        >
+          <ZoomOutMap />
+        </Fab>
       )}
+      {isOpen &&
+        point &&
+        selected &&
+        createPortal(
+          <CheckpointDetail point={point} onPrevious={step(-1)} onNext={step(1)} />,
+          popupBody,
+        )}
     </Box>
   )
 }

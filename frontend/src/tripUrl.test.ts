@@ -21,6 +21,8 @@ test('a trip survives the trip through a link', () => {
 
 test.each([
   ['from_at', '91x,0'],
+  ['from_at', '91,0'],
+  ['to_at', '40,181'],
   ['from_tz', 'Mars/Olympus'],
   ['to', ''],
   ['depart', 'tomorrow'],

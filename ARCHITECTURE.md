@@ -41,13 +41,17 @@ saved state, so any request can be answered by any server.
 
 | File | Job |
 |---|---|
-| `App.tsx` | Trip state and layout |
+| `App.tsx` | Trip state, and the two layouts: a panel beside the map, or a phone's sheet over it |
 | `api.ts` | Typed calls to the API |
 | `tripUrl.ts` | The trip as a link, and back. Checks every part, because anyone can write a link |
 | `hourStore.ts` | The slider's hour, outside React state |
 | `map/heatRenderer.ts` | Draws one moment of the heatmap on a canvas |
 | `map/RouteMap.tsx`, `map/layers.ts` | MapLibre setup, lines, checkpoints, truck |
-| `components/` | The form, examples, results panel, route cards, table and timeline |
+| `map/geometry.ts` | Where the truck is at an hour, and which stop it's passing |
+| `components/Sheet.tsx`, `sheetMotion.ts` | The phone's draggable panel, and its spring |
+| `components/Results.tsx` | The three tabs, in a phone's version and a wide one |
+| `components/DriveProfile.tsx` | The weather along the road, as a chart you slide along |
+| `components/` | The form, the answer, route cards, table and timeline |
 
 ## Rules that hold
 

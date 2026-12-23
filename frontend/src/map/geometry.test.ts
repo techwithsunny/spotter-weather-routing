@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { RouteOption } from '../api'
-import { hoursTo, mileAtHour, positionAtMile, slice } from './geometry'
+import { checkpointAt, hourAtMile, hoursTo, mileAtHour, positionAtMile, slice } from './geometry'
 
 const route = {
   distance_mi: 100,
@@ -27,6 +27,13 @@ test('the truck follows its track and stands still while the driver rests', () =
   expect(mileAtHour(route, 48)).toBe(100)
 })
 
+test('the hour at a mile comes after the rest taken there', () => {
+  expect(hourAtMile(route, 0)).toBe(0)
+  expect(hourAtMile(route, 25)).toBe(0.5)
+  expect(hourAtMile(route, 50)).toBe(11)
+  expect(hourAtMile(route, 100)).toBe(12)
+})
+
 test('positions and slices follow the road', () => {
   expect(positionAtMile(route, 25)).toEqual([-99.5, 40])
   expect(positionAtMile(route, -5)).toEqual([-100, 40])
@@ -36,6 +43,15 @@ test('positions and slices follow the road', () => {
     [-99, 40],
     [-99, 40.5],
   ])
+})
+
+test('the stop at an hour is the one whose stretch the truck is on', () => {
+  const checkpoints = [{ to_mi: 25 }, { to_mi: 75 }, { to_mi: 100 }]
+  const trip = { ...route, checkpoints } as unknown as RouteOption
+  expect(checkpointAt(trip, 0)).toBe(0)
+  expect(checkpointAt(trip, 6)).toBe(1) // resting at mile 50
+  expect(checkpointAt(trip, 11.9)).toBe(2)
+  expect(checkpointAt(trip, 48)).toBe(2) // arrived
 })
 
 test('hours to a checkpoint are counted across time zones', () => {

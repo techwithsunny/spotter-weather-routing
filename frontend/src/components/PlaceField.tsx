@@ -32,7 +32,8 @@ export function PlaceField({ label, value, error, onChange }: Props) {
     queryKey: ['places', query],
     queryFn: ({ signal }) => fetchPlaces(query, signal),
     enabled: searching && settled,
-    staleTime: Infinity,
+    // "Nothing found" can come from a search that is limping, so it's worth asking again.
+    staleTime: ({ state }) => (state.data?.length ? Infinity : 30_000),
     retry: canWait,
     retryDelay,
   })

@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react'
+import type { RouteOption } from './api'
+import { checkpointAt } from './map/geometry'
 
 export const LAST_HOUR = 48
 const HOURS_PER_SECOND = 4
@@ -61,5 +63,8 @@ export class HourStore {
 }
 
 export const useHour = (store: HourStore) => useSyncExternalStore(store.subscribe, () => store.hour)
+/** The stop whose stretch the truck is on. Re-renders only when the truck reaches another one. */
+export const usePassing = (store: HourStore, route: RouteOption) =>
+  useSyncExternalStore(store.subscribe, () => checkpointAt(route, store.hour))
 export const usePlaying = (store: HourStore) =>
   useSyncExternalStore(store.subscribe, () => store.playing)

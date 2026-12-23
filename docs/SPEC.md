@@ -106,6 +106,24 @@ the safest one.
 - `plan` and `heatmap` are separate calls that share cached routes and forecasts. If the server
   restarts between them, the heatmap can come from a slightly newer forecast.
 
+## Screen
+
+- The map fills the screen and the page never scrolls. The answer, the routes and the clock float over
+  it, so moving the slider always shows on the map.
+- On a phone, a panel rests folded, half open or fully open. Half open has to make each tab's point
+  without scrolling. The tabs, the clock and the panel sit at the bottom, where a thumb reaches.
+- The panel follows the finger and keeps its speed when it's let go. Its position lives outside React,
+  like the slider's hour. The spring is our own small file instead of a motion library.
+- From 900 pixels wide, and on a phone held sideways, the panel sits beside the map instead.
+- The map fits the routes into the part nothing covers. Once the user moves it, it stays put until
+  they ask for all the routes again.
+- One finger moves the map, because there's no page behind it to scroll.
+- The chart's bars and the timeline take their colors from the checkpoints' levels. The chart's scale
+  doesn't zoom in on calm weather, so a breeze never looks like a storm.
+- A chosen checkpoint opens in a popup on a wide screen. A phone shows it in the panel, where it can't
+  cover the map.
+- "Simulated storm" stays on the screen for as long as the made-up weather does, also while editing.
+
 ## Two additions, and why
 
 - **Leave later?** The same three routes scored for departures 3 to 24 hours later. It answers
