@@ -128,9 +128,14 @@ export function RouteMap(props: Props) {
     if (!plan) return
     const bounds = new LngLatBounds()
     for (const route of plan.routes) for (const point of route.geometry) bounds.extend(point)
-    const roomy = map.getContainer().clientWidth > 700
+    const { clientWidth, clientHeight } = map.getContainer()
+    const roomy = clientWidth > 700
+    // On a phone the color key wraps to two lines and would cover the northern route.
+    const key = Math.min(130, clientHeight / 2)
     map.fitBounds(bounds, {
-      padding: roomy ? { top: 70, right: 60, bottom: 60, left: 60 } : 36,
+      padding: roomy
+        ? { top: 70, right: 60, bottom: 60, left: 60 }
+        : { top: key, right: 36, bottom: 36, left: 36 },
       duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900,
     })
   }, [map, plan])

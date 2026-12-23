@@ -121,9 +121,12 @@ Chrome's Energy Saver holds every page to 30 fps on a low battery, so plug in be
 
 ## Tests
 
-`make check` runs 263 backend tests and 48 frontend tests, along with linting, type checks and the
+`make check` runs 263 backend tests and 51 frontend tests, along with linting, type checks and the
 production build. Tests never use the internet. Provider tests run on recorded answers from Valhalla,
 OSRM and Open-Meteo.
+
+The page was also checked by hand and by script in Chrome, Firefox, Safari's engine and Safari on an
+iPhone simulator.
 
 ## Credits
 
